@@ -1,0 +1,28 @@
+{
+  "$schema": "knocknight/nights@v0.1",
+  "description": "夜晚节奏表。visitors=来访人数; impostorRate=其中伪人概率; broadcastAccuracy=官方播报正确率。",
+  "nights": [
+    { "night": 1,  "visitors": 1, "impostorRate": 0.00, "broadcastAccuracy": null, "teach": "牙齿鉴别",           "event": null },
+    { "night": 2,  "visitors": 2, "impostorRate": 0.30, "broadcastAccuracy": 0.90, "teach": "首次误判风险",       "event": null },
+    { "night": 3,  "visitors": 2, "impostorRate": 0.40, "broadcastAccuracy": 0.90, "teach": "食物压力",           "event": null },
+    { "night": 4,  "visitors": 3, "impostorRate": 0.45, "broadcastAccuracy": 0.80, "teach": "首次需要开枪",       "event": null },
+    { "night": 5,  "visitors": 3, "impostorRate": 0.50, "broadcastAccuracy": 0.80, "teach": "床位不足",           "event": null },
+    { "night": 6,  "visitors": 4, "impostorRate": 0.55, "broadcastAccuracy": 0.70, "teach": "屋内混入伪人",       "event": "night_kill" },
+    { "night": 7,  "visitors": 4, "impostorRate": 0.60, "broadcastAccuracy": 0.70, "teach": "Boss：苍白男",       "event": "boss_pale_man" },
+    { "night": 8,  "visitors": 4, "impostorRate": 0.60, "broadcastAccuracy": 0.65, "teach": "官方突查",           "event": "official_raid" },
+    { "night": 9,  "visitors": 5, "impostorRate": 0.62, "broadcastAccuracy": 0.60, "teach": "低温特征",           "event": null },
+    { "night": 10, "visitors": 5, "impostorRate": 0.65, "broadcastAccuracy": 0.60, "teach": "重名 + 迁入第二层",  "event": "floor_unlock" }
+  ],
+  "tiers": [
+    { "range": [1, 10],    "name": "鉴别期", "impostorRate": [0.00, 0.65], "broadcastAccuracy": [0.90, 0.60] },
+    { "range": [11, 25],   "name": "社交期", "impostorRate": [0.62, 0.72], "broadcastAccuracy": [0.60, 0.55] },
+    { "range": [26, 45],   "name": "攻防期", "impostorRate": [0.70, 0.80], "broadcastAccuracy": [0.55, 0.50] },
+    { "range": [46, 70],   "name": "实体期", "impostorRate": [0.78, 0.85], "broadcastAccuracy": [0.50, 0.50] },
+    { "range": [71, 999],  "name": "势力期", "impostorRate": [0.85, 0.90], "broadcastAccuracy": [0.50, 0.50] }
+  ],
+  "timers": {
+    "observeSeconds": 45,
+    "decideSeconds": 120,
+    "decisionTimeoutPenalty": { "reputation": -2, "note": "超时=犹豫，访客自行离开" }
+  }
+}

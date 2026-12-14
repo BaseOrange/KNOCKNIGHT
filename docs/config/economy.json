@@ -1,0 +1,76 @@
+{
+  "$schema": "knocknight/economy@v0.1",
+  "initial": {
+    "gold": 0,
+    "food": 24,
+    "capacity": 4,
+    "occupants": 1,
+    "reputation": 50,
+    "doorLevel": 1
+  },
+  "rewards": {
+    "shelterHuman": 10,
+    "killImpostor": 15,
+    "nightSurvive": 2,
+    "lootOnKill": [
+      { "id": "ammo",   "weight": 50, "amount": [1, 3] },
+      { "id": "plank",  "weight": 30, "amount": [2, 5] },
+      { "id": "parts",  "weight": 20, "amount": [1, 2] }
+    ]
+  },
+  "costs": {
+    "foodPerPersonPerNight": 1,
+    "foodPrice": 1,
+    "doorRepairPer10": 5,
+    "ammoShotgunPerRound": 1
+  },
+  "reputation": {
+    "shelterHuman": 3,
+    "killImpostor": 5,
+    "rejectHuman": -5,
+    "killHuman": -30,
+    "decisionTimeout": -2,
+    "min": 0,
+    "max": 100
+  },
+  "penalty": {
+    "killHuman": {
+      "gold": -50,
+      "reputation": -30,
+      "visitorReduction": 0.30,
+      "unlockEnding": "butcher",
+      "note": "房主群通报 + 永久灰色头像"
+    },
+    "starving": {
+      "condition": "food < 0",
+      "effect": "次日观察信息模糊化，判定正确率 -15%"
+    },
+    "lowReputation": {
+      "condition": "reputation < 30",
+      "effect": "访客数 -2，伪人率 +10%"
+    }
+  },
+  "rating": {
+    "formula": "score = correctRate * 0.6 + survivorsRatio * 0.4",
+    "tiers": [
+      { "grade": "S", "min": 0.90 },
+      { "grade": "A", "min": 0.75 },
+      { "grade": "B", "min": 0.55 },
+      { "grade": "C", "min": 0.00 }
+    ]
+  },
+  "nightEvents": {
+    "nightKill":  { "chance": 0.30, "condition": "impostorsInHouse == 1 && humansInHouse >= 1", "effect": "kill 1 human" },
+    "breach":     { "chance": 1.00, "condition": "impostorsInHouse >= 2 || humansInHouse == 0", "effect": "enter door battle" },
+    "riot":       { "chance": 1.00, "condition": "night >= 20 && reputation < 30", "effect": "3 consecutive impostor waves" },
+    "officialRaid":{ "chance": 0.25, "condition": "night >= 15", "effect": "remove 1 occupant (真伪随机)" }
+  },
+  "kpi": {
+    "nightDurationSec": [45, 90],
+    "sessionNights": 6,
+    "playerAccuracy": [0.70, 0.80],
+    "d1Retention": 0.35,
+    "d7Retention": 0.12,
+    "adViewRate": 0.40
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "$schema": "knocknight/upgrades@v0.1",
+  "description": "房屋升级树。cost 单位金币，耐久为破门战中的总血量。",
+  "door": [
+    { "level": 1, "id": "wood",        "name": "木门",       "durability": 10,   "cost": 0,   "unlockNight": 1 },
+    { "level": 2, "id": "wood_reinf",  "name": "加固木门",   "durability": 25,   "cost": 10,  "unlockNight": 1 },
+    { "level": 3, "id": "iron",        "name": "铁门",       "durability": 60,   "cost": 30,  "unlockNight": 4 },
+    { "level": 4, "id": "security",    "name": "防盗门",     "durability": 150,  "cost": 80,  "unlockNight": 8 },
+    { "level": 5, "id": "armored",     "name": "装甲门",     "durability": 400,  "cost": 200, "unlockNight": 12 },
+    { "level": 6, "id": "composite",   "name": "复合装甲门", "durability": 1000, "cost": 500, "unlockNight": 18 }
+  ],
+  "beds": [
+    { "level": 1, "name": "单人床 ×4", "capacity": 4,  "cost": 0 },
+    { "level": 2, "name": "双层床",    "capacity": 8,  "cost": 30 },
+    { "level": 3, "name": "通铺",      "capacity": 16, "cost": 100 },
+    { "level": 4, "name": "分区宿舍",  "capacity": 32, "cost": 300 }
+  ],
+  "turrets": [
+    { "id": "arrow_tower", "name": "弓箭塔", "unlockNight": 6,  "cost": 60,  "damage": 5,  "range": 1, "note": "自动攻击破门者" },
+    { "id": "machine_gun", "name": "机枪塔", "unlockNight": 20, "cost": 400, "damage": 20, "range": 2, "note": "可同时压制 2 目标" }
+  ],
+  "facilities": [
+    { "id": "kitchen", "name": "厨房",    "cost": 40,  "effect": "食物产出 +50%" },
+    { "id": "clinic",  "name": "医务室",  "cost": 80,  "effect": "伤员每夜恢复 30 HP" },
+    { "id": "lighting","name": "照明",    "cost": 25,  "effect": "夜间观察信息完整度 +1 档" },
+    { "id": "radio",   "name": "收音机",  "cost": 60,  "effect": "可提前 1 夜得知下夜特征（30% 概率是假消息）" }
+  ]
+}

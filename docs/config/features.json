@@ -1,0 +1,31 @@
+{
+  "$schema": "knocknight/features@v0.1",
+  "description": "伪人鉴别特征权重表。S = Σ权重 + 25*矛盾 + 20*行为标记 - 反证。S>=60 判伪人，40-59 模糊，<40 判真人。",
+  "thresholds": {
+    "impostor": 60,
+    "fuzzyMin": 40
+  },
+  "features": [
+    { "id": "teeth_perfect",  "name": "牙齿洁白整齐",   "weight": 40,  "unlockNight": 1,  "slot": "face",     "type": "hard",   "note": "当日播报默认特征" },
+    { "id": "has_wound",      "name": "身上有伤/带血",   "weight": -20, "unlockNight": 2,  "slot": "body",     "type": "counter","note": "真人反证" },
+    { "id": "muddy_shoes",    "name": "鞋底有泥",        "weight": -15, "unlockNight": 3,  "slot": "feet",     "type": "counter","note": "真人反证" },
+    { "id": "nail_clean",     "name": "指甲缝过干净",    "weight": 15,  "unlockNight": 3,  "slot": "hand",     "type": "soft",   "note": "单独不足以定罪" },
+    { "id": "no_blink",       "name": "长时间不眨眼",    "weight": 35,  "unlockNight": 4,  "slot": "face",     "type": "hard",   "note": "需持续观察 10s 触发" },
+    { "id": "speech_conflict","name": "对话前后矛盾",    "weight": 25,  "unlockNight": 5,  "slot": "talk",     "type": "hard",   "note": "可叠加，最多 2 次" },
+    { "id": "stare_at_you",   "name": "不找床位盯着你",  "weight": 20,  "unlockNight": 6,  "slot": "behavior", "type": "behavior","note": "夜半事件触发" },
+    { "id": "shadow_wrong",   "name": "影子方向错误",    "weight": 40,  "unlockNight": 7,  "slot": "feet",     "type": "hard",   "note": "走廊侧光才有" },
+    { "id": "cold_skin",      "name": "体温过低",        "weight": 35,  "unlockNight": 9,  "slot": "hand",     "type": "hard",   "note": "递物/握手时触发" },
+    { "id": "name_duplicate", "name": "报出屋内已有名字","weight": 30,  "unlockNight": 10, "slot": "talk",     "type": "hard",   "note": "需记住住户名单" },
+    { "id": "mirror_delay",   "name": "镜中动作延迟",    "weight": 45,  "unlockNight": 12, "slot": "behavior", "type": "hard",   "note": "卫生间小场景" },
+    { "id": "uses_weapon",    "name": "持械且会用",      "weight": 50,  "unlockNight": 14, "slot": "body",     "type": "hard",   "note": "破门战前置" },
+    { "id": "copy_face",      "name": "模仿你认识的人",  "weight": 60,  "unlockNight": 18, "slot": "face",     "type": "boss",   "note": "窃面者，立绘复用+微表情错位" }
+  ],
+  "observationSlots": [
+    { "id": "face",  "name": "面部",   "cost": 0, "reads": ["teeth_perfect", "no_blink", "copy_face"] },
+    { "id": "hand",  "name": "手部",   "cost": 0, "reads": ["nail_clean", "cold_skin"] },
+    { "id": "feet",  "name": "脚下",   "cost": 0, "reads": ["muddy_shoes", "shadow_wrong"] },
+    { "id": "body",  "name": "全身",   "cost": 1, "reads": ["has_wound", "uses_weapon"] },
+    { "id": "hall",  "name": "走廊",   "cost": 1, "reads": ["stare_at_you", "companion_count"] }
+  ],
+  "alertPoints": 3
+}
