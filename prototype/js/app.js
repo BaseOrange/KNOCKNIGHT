@@ -1,0 +1,665 @@
+/* KNOCKNIGHT · 界面与流程 */
+(function () {
+  'use strict';
+
+  const D = window.KNDATA;
+  const KN = window.KN;
+  const Art = window.KNArt;
+  const SFX = window.KNSFX;
+  const SAVE_KEY = 'knocknight.save.v1';
+
+  const el = id => document.getElementById(id);
+  const qs = (s, r) => (r || document).querySelector(s);
+  const qsa = (s, r) => Array.from((r || document).querySelectorAll(s));
+
+  /* ------------------------------------------------------------ 运行时状态 */
+  let st = null;
+  let ui = {
+    tab: 'see',
+    see: [],
+    hear: [],
+    locked: false,
+    closeupTimer: null,
+    holding: false,
+    holdStart: 0,
+    holdRaf: 0
+  };
+
+  /* ------------------------------------------------------------------ 缩放 */
+  function fit() {
+    const s = Math.min(window.innerWidth / 750, window.innerHeight / 1334);
+    document.documentElement.style.setProperty('--s', String(s));
+  }
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', () => setTimeout(fit, 120));
+
+  /* ------------------------------------------------------------------ 通用 */
+  let toastTimer = null;
+  function toast(msg, ms) {
+    const t = el('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), ms || 2000);
+  }
+
+  function showScreen(name) {
+    qsa('.screen').forEach(s => {
+      s.classList.remove('active', 'fade-in');
+      if (s.id === 'screen-' + name) {
+        s.classList.add('active', 'fade-in');
+      }
+    });
+  }
+
+  function pulse(id) {
+    const n = el(id).parentElement;
+    n.classList.remove('pulse');
+    void n.offsetWidth;
+    n.classList.add('pulse');
+  }
+
+  function fmt(n) { return (n >= 0 ? '' : '−') + Math.abs(n); }
+
+  /* -------------------------------------------------------------- 存档读写 */
+  function save() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(st));
+    } catch (e) {
+      window.__saveErr = String(e && e.message || e);
+      if (window.console) console.warn('[knocknight] save failed:', window.__saveErr);
+    }
+  }
+  function loadSave() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return null;
+      const s = JSON.parse(raw);
+      if (!s || typeof s.night !== 'number' || s.phase === 'over') return null;
+      return s;
+    } catch (e) { return null; }
+  }
+  function clearSave() {
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+  }
+
+  /* ------------------------------------------------------------------ HUD */
+  function renderHUD() {
+    if (!st) return;
+    el('hud-night').textContent = st.night;
+    const mins = 23 * 60 + 50 + (st.vi || 0) * 11;
+    const hh = String(Math.floor((mins % 1440) / 60)).padStart(2, '0');
+    const mm = String(mins % 60).padStart(2, '0');
+    el('hud-clock').textContent = hh + ':' + mm;
+    el('hud-gold').textContent = st.gold;
+    el('hud-food').textContent = st.food;
+    el('hud-rep').textContent = st.reputation;
+    el('hud-ammo').textContent = st.ammo;
+
+    const pct = Math.max(0, st.door.hp / st.door.max) * 100;
+    el('door-fill').style.width = pct + '%';
+    qs('.door-bar').classList.toggle('low', pct < 34);
+    const dl = D.DOORS.find(d => d.level === st.door.level);
+    el('door-label').textContent = dl.name + ' ' + Math.max(0, Math.round(st.door.hp)) + '/' + st.door.max;
+  }
+
+  function renderDots() {
+    qsa('.alert-dots .dot').forEach((d, i) => d.classList.toggle('on', i < st.alert));
+  }
+
+  /* ------------------------------------------------------------- 行动条 */
+  function renderActions() {
+    const v = KN.current(st);
+    if (!v) return;
+    qsa('#actions .act[data-slot]').forEach(btn => {
+      const slotId = btn.dataset.slot;
+      const slot = D.SLOTS.find(s => s.id === slotId);
+      const done = v.revealed.includes(slotId);
+      btn.classList.toggle('done', done);
+      const short = st.alert < slot.cost;
+      btn.disabled = done || short;
+      btn.querySelector('.tick').textContent = '';
+    });
+    const left = 3 - v.asked.length;
+    el('ask-count').textContent = left > 0 ? left : '0';
+    el('btb-talk') && 0;
+    el('btn-talk').disabled = left <= 0;
+    el('btn-talk').style.opacity = left <= 0 ? .4 : 1;
+  }
+
+  /* ------------------------------------------------------------- 证据列表 */
+  function renderEvidence() {
+    const list = el('ev-list');
+    const data = ui.tab === 'see' ? ui.see : ui.hear;
+    el('cnt-see').textContent = ui.see.length;
+    el('cnt-hear').textContent = ui.hear.length;
+    qsa('.ev-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === ui.tab));
+
+    if (!data.length) {
+      list.innerHTML = '<li class="empty">' +
+        (ui.tab === 'see' ? '还没看见什么。可以观察，也可以先问两句。' : '你还没开口。') + '</li>';
+      return;
+    }
+    list.innerHTML = data.map(item => {
+      const cls = item.tone === 'warn' ? 'warn' : item.tone === 'good' ? 'good' : item.tone === 'muted' ? 'muted' : item.tone === 'quote' ? 'quote' : '';
+      return `<li class="${cls}">${item.text}</li>`;
+    }).join('');
+    list.scrollTop = list.scrollHeight;
+  }
+
+  function pushSee(entries) {
+    entries.forEach(e => ui.see.push({ text: e.text, tone: e.tone }));
+    renderEvidence();
+  }
+  function pushHear(text) {
+    ui.hear.push({ text, tone: 'quote' });
+    renderEvidence();
+  }
+
+  /* ------------------------------------------------------------- 视口渲染 */
+  function renderFigure() {
+    const v = KN.current(st);
+    el('art').innerHTML = Art.figure(v);
+  }
+
+  function renderCloseup(slot) {
+    const v = KN.current(st);
+    el('art').innerHTML = Art.closeup(slot, v);
+    el('art').classList.add('zoom');
+    clearTimeout(ui.closeupTimer);
+    ui.closeupTimer = setTimeout(backToDoor, 6000);
+  }
+
+  function backToDoor() {
+    clearTimeout(ui.closeupTimer);
+    if (!KN.current(st)) return;
+    renderFigure();
+    el('art').classList.remove('zoom');
+  }
+
+  function badge(text) {
+    const b = el('observe-badge');
+    el('observe-badge-text').textContent = text;
+    b.classList.remove('hidden');
+    clearTimeout(b._t);
+    b._t = setTimeout(() => b.classList.add('hidden'), 2200);
+  }
+
+  /* ------------------------------------------------------------- 访问者 */
+  function renderVisitor() {
+    const v = KN.current(st);
+    if (!v) return;
+    ui.see = [];
+    ui.hear = [];
+    ui.tab = 'see';
+    ui.locked = false;
+
+    el('vc-name').textContent = v.name;
+    el('vc-tag').textContent = v.tag.name;
+    el('vc-sub').textContent = '门外 · 第 ' + (st.vi + 1) + ' 位 / 共 ' + st.visitors.length + ' 位';
+
+    el('speech-who').textContent = v.tag.name;
+    el('speech-text').textContent = v.tag.line;
+    el('speech-text').classList.remove('faded');
+
+    renderFigure();
+    renderHUD();
+    renderDots();
+    renderActions();
+    renderEvidence();
+    setDecisionEnabled(true);
+
+    el('knock-flash').classList.remove('on');
+    void el('knock-flash').offsetWidth;
+    el('knock-flash').classList.add('on');
+    el('screen-night').classList.add('shake');
+    setTimeout(() => el('screen-night').classList.remove('shake'), 460);
+    SFX.play('knock');
+  }
+
+  function setDecisionEnabled(on) {
+    qsa('#decide .dec').forEach(b => {
+      b.disabled = !on;
+      if (b.dataset.act === 'shoot') b.classList.toggle('empty', st.ammo <= 0);
+    });
+    el('shoot-sub').textContent = st.ammo > 0 ? '长按 0.8s' : '没有子弹';
+  }
+
+  /* ------------------------------------------------------------- 观察 */
+  function onObserve(slotId) {
+    if (!st || ui.locked) return;
+    const r = KN.observe(st, slotId);
+    if (!r.ok) { toast(r.reason); return; }
+
+    pushSee(r.entries);
+    renderCloseup(slotId);
+    renderActions();
+    renderHUD();
+    renderDots();
+    SFX.play('click', 520);
+
+    const warn = r.entries.some(e => e.tone === 'warn');
+    badge(warn ? '看见了什么' : '没看出问题');
+    if (navigator.vibrate) navigator.vibrate(warn ? [18, 40, 18] : 12);
+  }
+
+  /* ------------------------------------------------------------- 问话 */
+  function openSheet() {
+    const v = KN.current(st);
+    if (!v) return;
+    const left = 3 - v.asked.length;
+    el('sheet-left').textContent = '还剩 ' + left + ' 句';
+    el('q-list').innerHTML = D.QUESTIONS.map(q =>
+      `<button class="q-item ${v.asked.includes(q.id) ? 'asked' : ''}" data-q="${q.id}"
+        ${v.asked.includes(q.id) || left <= 0 ? 'disabled' : ''}>${q.text}
+        ${left <= 0 && !v.asked.includes(q.id) ? '<span style="font-size:17px;color:#56534a">问不了了</span>' : ''}
+      </button>`).join('');
+    el('sheet').classList.add('open');
+  }
+  function closeSheet() { el('sheet').classList.remove('open'); }
+
+  function onAsk(qid) {
+    const q = D.QUESTIONS.find(x => x.id === qid);
+    const r = KN.ask(st, qid);
+    if (!r.ok) { toast(r.reason); return; }
+    closeSheet();
+    pushHear('你问：「' + q.text + '」');
+    setTimeout(() => {
+      pushHear('他答：' + r.text);
+      el('speech-text').textContent = '「' + r.text + '」';
+      el('speech-who').textContent = KN.current(st).name;
+      el('speech-text').classList.remove('faded');
+      SFX.play('click', 380);
+      renderActions();
+    }, 220);
+  }
+
+  /* ------------------------------------------------------------- 决策 */
+  function onDecide(action) {
+    if (!st || ui.locked) return;
+    const v = KN.current(st);
+    if (!v) return;
+    if (action === 'shoot' && st.ammo <= 0) { toast('没有子弹了'); return; }
+
+    const r = KN.decide(st, action);
+    if (!r.ok) { toast(r.reason || '做不了'); return; }
+    ui.locked = true;
+    setDecisionEnabled(false);
+
+    if (action === 'shoot') {
+      SFX.play('gun');
+      el('flash').classList.remove('on');
+      void el('flash').offsetWidth;
+      el('flash').classList.add('on');
+      el('screen-night').classList.add('shake');
+      setTimeout(() => el('screen-night').classList.remove('shake'), 420);
+      if (navigator.vibrate) navigator.vibrate([30, 30, 60]);
+    } else if (action === 'open') {
+      SFX.play('door');
+    } else {
+      SFX.play('click', 220);
+    }
+
+    el('speech-who').textContent = '结果';
+    el('speech-text').textContent = r.text;
+    el('speech-text').classList.add('faded');
+    renderHUD();
+    pulse('hud-gold');
+
+    if (r.loot) setTimeout(() => toast('从他身上搜到：' + r.loot), 900);
+    if (r.grim) setTimeout(() => toast('你记住了一张脸。', 2200), 1400);
+
+    setTimeout(advance, action === 'shoot' ? 2400 : 1800);
+  }
+
+  function advance() {
+    if (!st) return;
+    const n = KN.nextVisitor(st);
+    if (!n.done) {
+      renderVisitor();
+      return;
+    }
+    endNight();
+  }
+
+  /* ------------------------------------------------------------- 夜晚结束 */
+  function endNight() {
+    const settle = KN.finishNight(st);
+    save();
+    renderDawn(settle);
+    showScreen('dawn');
+    SFX.play('dawn');
+    if (st.over) {
+      setTimeout(() => renderOver(), 900);
+    }
+  }
+
+  function renderDawn(settle) {
+    el('dawn-night').textContent = st.night;
+    el('dawn-sub').textContent = settle.over
+      ? '门没能守住。'
+      : settle.starving
+        ? '厨房空了。饿着的人，明天会看错东西。'
+        : '外面的光没有来，但你活到了早上。';
+
+    const rows = [
+      ['庇护', '+' + settle.sheltered + ' 人', settle.sheltered ? 'pos' : 'zero'],
+      ['击杀伪人', settle.killed + ' 个', settle.killed ? 'pos' : 'zero'],
+      ['杀错 / 误判', settle.wrong + ' 次', settle.wrong ? 'neg' : 'zero'],
+      ['金币', fmt(settle.gold), settle.gold > 0 ? 'pos' : 'zero'],
+      ['食物消耗', fmt(settle.food), settle.food < 0 ? 'neg' : 'pos'],
+      ['屋内人数', settle.humans + ' 人', 'zero'],
+      ['正确率', Math.round(settle.correctRate * 100) + '%', 'zero']
+    ];
+    el('dawn-lines').innerHTML = rows.map(([k, v, cls]) =>
+      `<div class="dawn-line"><span>${k}</span><b class="${cls}">${v}</b></div>`).join('');
+
+    const events = [];
+    (settle.events || []).forEach(e => events.push(e));
+    (st.recap || []).filter(r => r.type === 'starve').forEach(r => events.push(r));
+    el('dawn-events').innerHTML = events.map(e => {
+      const cls = e.type === 'door' ? 'door' : e.type === 'uneasy' ? 'uneasy' : '';
+      return `<div class="dawn-event ${cls}">${e.text}</div>`;
+    }).join('') || '<div class="dawn-event uneasy">这一夜很安静。安静得不像话。</div>';
+
+    /* 复盘：每位访客的真相 */
+    const recap = st.visitors.map(v => {
+      const truth = v.isImpostor ? '<span class="rz">伪人</span>' : '人类';
+      const lines = KN.explain(st, v);
+      return `<div class="recap-item">
+        <div><span class="who">${v.name}</span> · ${v.tag.name} —— ${v.she ? '她' : '他'}是 ${truth}</div>
+        ${lines.length ? `<div style="margin-top:8px;font-size:19px;color:#8b8577;line-height:1.6">${lines.join('<br>')}</div>` : '<div style="margin-top:8px;font-size:19px;color:#56534a">没有任何可用的证据。你只能猜。</div>'}
+      </div>`;
+    }).join('');
+    el('dawn-recap').innerHTML = '<h4>今晚你面对的是谁</h4>' + recap;
+
+    renderShop();
+    el('next-night-no').textContent = st.night + 1;
+    el('btn-next-night').textContent = '进入第 ' + (st.night + 1) + ' 夜';
+  }
+
+  /* ------------------------------------------------------------- 商店 */
+  function renderShop() {
+    el('shop-gold').textContent = st.gold;
+    const items = [];
+
+    const nd = D.DOORS.find(d => d.level === st.door.level + 1);
+    if (nd) {
+      const locked = st.night < nd.unlockNight && st.night + 1 < nd.unlockNight;
+      items.push({
+        id: 'door',
+        name: nd.name,
+        desc: `耐久 ${nd.durability} · ${nd.desc}${locked ? ' · 第 ' + nd.unlockNight + ' 夜解锁' : ''}`,
+        cost: nd.cost,
+        locked,
+        owned: false
+      });
+    } else {
+      items.push({ id: 'door', name: '复合装甲门', desc: '已是最高的门。', cost: 0, locked: true, owned: true });
+    }
+
+    const nb = D.BEDS.find(b => b.level === st.beds.level + 1);
+    if (nb) {
+      items.push({ id: 'beds', name: nb.name, desc: `床位上限 ${nb.capacity} 人`, cost: nb.cost });
+    } else {
+      items.push({ id: 'beds', name: '分区宿舍', desc: '床位已满配。', cost: 0, locked: true, owned: true });
+    }
+
+    items.push({ id: 'food', name: '食物 ×3', desc: '1 金币 1 份，先吃饱再说。', cost: 3 });
+
+    const missing = Math.round(st.door.max - st.door.hp);
+    if (missing > 0) {
+      items.push({ id: 'repair', name: '修门', desc: `补 ${missing} 点耐久`, cost: Math.ceil(missing / 10) * 5 });
+    }
+
+    D.FACILITIES.forEach(f => {
+      const owned = !!st.facilities[f.id];
+      items.push({ id: f.id, name: f.name, desc: f.desc, cost: f.cost, owned });
+    });
+
+    el('shop-list').innerHTML = items.map(it => {
+      const poor = st.gold < it.cost;
+      const costText = it.owned ? '已有'
+        : it.locked ? '未解锁'
+        : poor ? `${it.cost} 金 · 差 ${it.cost - st.gold}` : `${it.cost} 金`;
+      return `<div class="shop-item ${it.owned ? 'owned' : ''} ${it.locked ? 'locked' : ''} ${poor && !it.owned && !it.locked ? 'poor' : ''}"
+        ${it.owned || it.locked ? '' : `data-buy="${it.id}"`}>
+        <div class="si-main">
+          <div class="si-name">${it.name}</div>
+          <div class="si-desc">${it.desc}</div>
+        </div>
+        <div class="si-cost ${poor ? 'no' : ''}">${costText}</div>
+      </div>`;
+    }).join('');
+
+    /* 差一点 */
+    const hints = [];
+    if (nd && !nd.locked) {
+      const diff = nd.cost - st.gold;
+      if (diff > 0) {
+        const need = Math.ceil(diff / 10);
+        hints.push(`再收 ${need} 个人，就能换${nd.name}。`);
+      } else {
+        hints.push(`现在就能换${nd.name}。`);
+      }
+    }
+    if (st.food <= st.house.humans.length * 2) hints.push('食物最多撑两天。');
+    if (st.reputation < 30) hints.push('你的名声臭了，来敲门的人会变少——来的也不是人。');
+    el('shop-hint').textContent = hints.join(' ');
+  }
+
+  function onBuy(id) {
+    const r = KN.buy(st, id);
+    if (!r.ok) { toast(r.reason); return; }
+    toast('已获得：' + r.name);
+    SFX.play('click', 640);
+    renderHUD();
+    renderShop();
+    save();
+  }
+
+  /* ------------------------------------------------------------- 结局 */
+  function renderOver() {
+    const st2 = st;
+    el('over-title').innerHTML = `你活到了第 <b>${st2.night}</b> 夜`;
+    const rows = [
+      ['庇护过的人', st2.stats.sheltered],
+      ['击杀伪人', st2.stats.kills],
+      ['杀错的人', st2.stats.wrongKills],
+      ['判定正确率', Math.round((st2.stats.correct / Math.max(1, st2.stats.decisions)) * 100) + '%'],
+      ['记忆里的脸', st2.memorial.length + ' 张']
+    ];
+    el('over-stats').innerHTML = rows.map(([k, v]) =>
+      `<div class="over-stat"><span>${k}</span><b>${v}</b></div>`).join('');
+    clearSave();
+    showScreen('over');
+  }
+
+  /* ------------------------------------------------------------- 夜晚入口 */
+  function beginNight() {
+    ui.see = []; ui.hear = []; ui.tab = 'see'; ui.locked = true;
+    showScreen('night');
+    renderHUD();
+    renderDots();
+    renderEvidence();
+    setDecisionEnabled(false);
+
+    const b = st.broadcast;
+    el('speech-who').textContent = '系统播报';
+    el('speech-text').textContent = b.text + (b.warn ? '\n' + b.warn : '');
+    el('speech-text').classList.add('faded');
+    el('vc-name').textContent = '——';
+    el('vc-tag').textContent = '门外';
+    el('vc-sub').textContent = '第 ' + st.night + ' 夜';
+    el('art').innerHTML = Art.figure({ features: [] });
+
+    SFX.play('click', 260);
+    if (b.warnVisible || st.night === 1) {
+      setTimeout(() => toast(b.warn || '第一个伪人从今晚开始。', 2600), 600);
+    }
+    setTimeout(() => {
+      if (!st) return;
+      ui.locked = false;
+      renderVisitor();
+    }, 2600);
+  }
+
+  function seedFromUrl() {
+    try {
+      const m = /[?&]seed=(\d+)/.exec(location.search);
+      if (m) return Number(m[1]) >>> 0;
+    } catch (e) {}
+    return Date.now() % 100000;
+  }
+
+  function jumpFromUrl() {
+    try {
+      const m = /[?&]jump=(\d+)/.exec(location.search);
+      if (!m) return 0;
+      return Math.max(0, Math.min(7, Number(m[1])));
+    } catch (e) { return 0; }
+  }
+
+  function startNew() {
+    SFX.init();
+    SFX.ambience(true);
+    st = KN.createRun(seedFromUrl());
+    KN.startNight(st);
+
+    /* 调试用：?jump=5 直接跳到第 5 夜（跳过中间结算，按夜数补一点金币） */
+    const target = jumpFromUrl();
+    if (target > 1) {
+      while (st.night < target) {
+        st.gold += 10;
+        st.stats.nightsSurvived += 1;
+        KN.startNight(st);
+      }
+    }
+
+    save();
+    beginNight();
+  }
+
+  function continueGame() {
+    const s = loadSave();
+    if (!s) { startNew(); return; }
+    SFX.init();
+    SFX.ambience(true);
+    st = s;
+    if (st.phase === 'settle') {
+      renderDawn(st.settle || { night: st.night, sheltered: 0, killed: 0, wrong: 0, gold: 0, food: 0, humans: st.house.humans.length, correctRate: 0, events: [] });
+      showScreen('dawn');
+    } else {
+      beginNight();
+    }
+  }
+
+  function nextNight() {
+    if (!st) return;
+    KN.nextNight(st);
+    save();
+    beginNight();
+  }
+
+  /* ------------------------------------------------------------- 事件绑定 */
+  function bind() {
+    el('btn-start').addEventListener('click', startNew);
+    el('btn-continue').addEventListener('click', continueGame);
+    el('btn-next-night').addEventListener('click', nextNight);
+    el('btn-restart').addEventListener('click', () => { clearSave(); startNew(); });
+
+    el('btn-mute').addEventListener('click', () => {
+      const on = SFX.toggle();
+      el('btn-mute').classList.toggle('muted', !on);
+      toast(on ? '声音已开' : '声音已关', 900);
+    });
+
+    qsa('#actions .act[data-slot]').forEach(btn => {
+      btn.addEventListener('click', () => onObserve(btn.dataset.slot));
+    });
+    el('btn-talk').addEventListener('click', openSheet);
+    el('sheet').addEventListener('click', e => { if (e.target === el('sheet')) closeSheet(); });
+    el('q-list').addEventListener('click', e => {
+      const b = e.target.closest('.q-item');
+      if (b && !b.disabled) onAsk(b.dataset.q);
+    });
+
+    qsa('.ev-tab').forEach(t => t.addEventListener('click', () => {
+      ui.tab = t.dataset.tab;
+      renderEvidence();
+    }));
+
+    qsa('#decide .dec').forEach(btn => {
+      const act = btn.dataset.act;
+      if (act === 'shoot') {
+        btn.addEventListener('pointerdown', e => {
+          if (ui.locked || btn.disabled) return;
+          e.preventDefault();
+          ui.holding = true;
+          ui.holdStart = performance.now();
+          btn.classList.add('holding');
+          const tick = () => {
+            if (!ui.holding) return;
+            const p = Math.min(100, (performance.now() - ui.holdStart) / 800 * 100);
+            btn.style.setProperty('--p', p);
+            if (p >= 100) {
+              ui.holding = false;
+              btn.classList.remove('holding');
+              btn.style.setProperty('--p', 0);
+              onDecide('shoot');
+              return;
+            }
+            ui.holdRaf = requestAnimationFrame(tick);
+          };
+          tick();
+        });
+        const cancel = () => {
+          if (!ui.holding) return;
+          ui.holding = false;
+          btn.classList.remove('holding');
+          btn.style.setProperty('--p', 0);
+          cancelAnimationFrame(ui.holdRaf);
+          toast('手抖了。再长按一点。', 1100);
+        };
+        btn.addEventListener('pointerup', cancel);
+        btn.addEventListener('pointercancel', cancel);
+        btn.addEventListener('pointerleave', cancel);
+      } else {
+        btn.addEventListener('click', () => onDecide(act));
+      }
+    });
+
+    el('art').addEventListener('click', backToDoor);
+
+    el('shop-list').addEventListener('click', e => {
+      const item = e.target.closest('[data-buy]');
+      if (item) onBuy(item.dataset.buy);
+    });
+
+    document.addEventListener('keydown', e => {
+      if (!st || !el('screen-night').classList.contains('active')) return;
+      if (e.key === '1') onObserve('face');
+      if (e.key === '2') onObserve('hand');
+      if (e.key === '3') onObserve('feet');
+      if (e.key === '4') onObserve('hall');
+      if (e.key === 'q') openSheet();
+      if (e.key === 'a') onDecide('open');
+      if (e.key === 'r') onDecide('reject');
+      if (e.key === 's') onDecide('shoot');
+    });
+  }
+
+  /* ------------------------------------------------------------------ 启动 */
+  function boot() {
+    fit();
+    bind();
+    const s = loadSave();
+    if (s) {
+      el('btn-continue').classList.remove('hidden');
+      el('cont-night').textContent = s.night;
+    }
+    showScreen('title');
+  }
+
+  boot();
+})();

@@ -19,3 +19,6 @@ local/
 # logs
 *.log
 npm-debug.log*
+
+# 原型截图产物（node test/shoot.cjs 可重新生成）
+.shots/

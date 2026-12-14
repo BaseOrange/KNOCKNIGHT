@@ -1,0 +1,635 @@
+/* KNOCKNIGHT · 规则核心（纯逻辑，无 DOM，可在 Node 里跑模拟）
+ * 对外：KN.createRun / startNight / observe / ask / decide / nextVisitor / finishNight / buy / repair / nextNight
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./data.js'));
+  else root.KN = factory(root.KNDATA);
+})(typeof self !== 'undefined' ? self : this, function (D) {
+  'use strict';
+
+  const F = {};
+  D.FEATURES.forEach(f => { F[f.id] = f; });
+
+  /* ------------------------------------------------------------------ 随机 */
+  function rnd(st) {
+    st.rng = (st.rng + 0x6D2B79F5) | 0;
+    let t = Math.imul(st.rng ^ (st.rng >>> 15), 1 | st.rng);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  const pick = (st, arr) => arr[Math.floor(rnd(st) * arr.length)];
+  const chance = (st, p) => rnd(st) < p;
+  const randInt = (st, a, b) => a + Math.floor(rnd(st) * (b - a + 1));
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  /* -------------------------------------------------------------- 夜配置 */
+  function nightConfig(night) {
+    const fixed = D.NIGHTS.find(n => n.night === night);
+    if (fixed) return { ...fixed };
+    const tier = D.TIERS.find(t => night >= t.from && night <= t.to) || D.TIERS[D.TIERS.length - 1];
+    const span = tier.to - tier.from || 1;
+    const p = clamp((night - tier.from) / span, 0, 1);
+    return {
+      night,
+      visitors: Math.min(6, 4 + Math.floor(night / 12)),
+      impostorRate: +(tier.rate[0] + (tier.rate[1] - tier.rate[0]) * p).toFixed(3),
+      accuracy: +(tier.acc[0] + (tier.acc[1] - tier.acc[0]) * p).toFixed(3),
+      teach: null,
+      event: night % 7 === 0 ? 'boss' : null
+    };
+  }
+
+  /* ---------------------------------------------------------------- 建档 */
+  function createRun(seed) {
+    const s = (seed == null ? Date.now() : seed) >>> 0;
+    const st = {
+      seed: s, rng: s, night: 0, phase: 'title',
+      gold: D.ECONOMY.start.gold,
+      food: D.ECONOMY.start.food,
+      reputation: D.ECONOMY.start.reputation,
+      house: { humans: [{ name: '室友·小周', tag: '本屋住户', loyalty: 100 }], impostors: 0, killed: 0 },
+      door: { level: 1, hp: 10, max: 10 },
+      beds: { level: 1, capacity: 4 },
+      facilities: { kitchen: false, lighting: false, radio: false, clinic: false },
+      ammo: D.ECONOMY.ammo.shotgunPerNight,
+      alert: 3,
+      stats: { sheltered: 0, kills: 0, wrongKills: 0, decisions: 0, correct: 0, nightsSurvived: 0, rejected: 0, misjudge: 0 },
+      memorial: [],
+      nightCfg: null, broadcast: null,
+      visitors: [], vi: 0,
+      nightSheltered: 0, nightKilled: 0, nightWrong: 0,
+      result: null, settle: null, over: null,
+      recap: [], log: []
+    };
+    return st;
+  }
+
+  function track(st, name, payload) {
+    st.log.push({ t: Date.now(), night: st.night, event: name, ...(payload || {}) });
+    if (typeof console !== 'undefined' && console.log) console.log('[track]', name, payload || {});
+  }
+
+  /* -------------------------------------------------------------- 造访客 */
+  const SHE_TAGS = ['schoolgirl', 'nurse', 'cook', 'couple'];
+
+  function makeName(st, tag) {
+    const female = SHE_TAGS.includes(tag.id);
+    const pool = tag.id === 'kid' ? D.NAMES_X : female ? D.NAMES_F : D.NAMES_M;
+    return pick(st, pool);
+  }
+
+  function makeVisitor(st, cfg) {
+    const tag = pick(st, D.TAGS);
+    const isImpostor = chance(st, cfg.impostorRate);
+    const she = SHE_TAGS.includes(tag.id);
+    const night = cfg.night;
+
+    /* 可用特征 */
+    const pool = D.FEATURES.filter(f => f.unlockNight <= night && f.slot !== 'talk');
+    const hardPool = pool.filter(f => f.type === 'hard');
+    const counterPool = pool.filter(f => f.type === 'counter');
+    const softPool = pool.filter(f => f.type === 'soft');
+
+    const features = [];
+    if (isImpostor) {
+      const bc = st.broadcast;
+      if (bc && bc.truthful && bc.featureId !== 'speech_conflict' && bc.featureId !== 'name_duplicate') {
+        features.push(bc.featureId);
+      } else if (hardPool.length) {
+        features.push(pick(st, hardPool).id);
+      }
+      if (night >= 6 && chance(st, 0.42)) {
+        const extra = (hardPool.concat(softPool)).filter(f => !features.includes(f.id));
+        if (extra.length) features.push(pick(st, extra).id);
+      }
+    } else if (counterPool.length && chance(st, 0.62)) {
+      features.push(pick(st, counterPool).id);
+    }
+
+    /* 播报说谎时，本夜不出现被播报的特征 —— 制造「权威在骗你」 */
+    if (st.broadcast && !st.broadcast.truthful) {
+      const bad = st.broadcast.featureId;
+      for (let i = features.length - 1; i >= 0; i--) if (features[i] === bad) features.splice(i, 1);
+    }
+
+    const visitor = {
+      id: 'v' + night + '_' + st.vi,
+      name: makeName(st, tag),
+      tag,
+      she,
+      isImpostor,
+      features,
+      revealed: [],          /* 已观察到的槽 */
+      asked: [],             /* 已问问题 */
+      answers: {},
+      seenShort: {},
+      conflict: null,
+      suspicion: 0,
+      note: ''
+    };
+
+    buildAnswers(st, visitor, cfg);
+
+    /* 行为标记：视线 */
+    if (isImpostor && chance(st, 0.4)) visitor.features.push('stare_at_you');
+    /* 走廊同伴 */
+    if (isImpostor && night >= 5 && chance(st, 0.3)) visitor.hasCompanion = true;
+
+    visitor.suspicion = scoreOf(st, visitor);
+    return visitor;
+  }
+
+  /* ------------------------------------------------------------ 对话生成 */
+  function buildAnswers(st, v, cfg) {
+    const origin = pick(st, D.PLACES);
+    const other = pick(st, D.PLACES.filter(p => p !== origin));
+    const scene = pick(st, D.SCENES);
+    const someone = pick(st, D.TAGS.filter(t => t.id !== v.tag.id));
+
+    let aloneLine = '我一个人。' + (chance(st, 0.5) ? '我家里人都在外地。' : '');
+    let seenLine = scene;
+    let ateLine = pick(st, [
+      '啃了半块压缩饼干，牙缝里都是渣。',
+      '两天没吃了，胃里只剩酸水。',
+      '在便利店翻出来一包过期的面包。',
+      '喝了口雨水，别的没有了。'
+    ]);
+    let injureLine = '没伤。' + (chance(st, 0.5) ? '就是腿软。' : '');
+    let knowsLine = chance(st, 0.5) ? '不认识，我挨家敲过来的。' : '认识一个，住三楼，姓陈。';
+    let timeLine = pick(st, ['外面黑得跟墨一样，看不出几点。', '手机没电了，大概十一点吧。', '广播刚报过，快到零点了。']);
+    let nameLine = v.name;
+    let originLine = '从' + origin + '过来。';
+
+    if (v.isImpostor) {
+      const roll = rnd(st);
+      if (roll < 0.30) {
+        /* 地点矛盾 */
+        v.conflict = { type: 'origin_seen', detail: `他先说从${origin}来，又说从${other}那边绕过来。` };
+        seenLine = `从${other}那边一路绕过来的，${scene}。`;
+      } else if (roll < 0.48) {
+        /* 同行矛盾 */
+        v.conflict = { type: 'alone_seen', detail: '他说自己一个人，话里却冒出「我们」。' };
+        seenLine = `我们躲了一阵，${scene}。`;
+      } else if (roll < 0.66) {
+        /* 牙齿 / 进食矛盾 */
+        if (v.features.includes('teeth_perfect')) {
+          v.conflict = { type: 'teeth_ate', detail: '牙缝干净得反光，却说刚嚼完一整包饼干。' };
+          ateLine = '刚啃了一整包压缩饼干，满嘴都是渣，牙都快硌掉了。';
+        }
+      } else if (roll < 0.80) {
+        /* 伤口矛盾 */
+        if (v.features.includes('has_wound')) {
+          v.conflict = { type: 'injure_body', detail: '小臂上一道血痂，他咬定自己没受伤。' };
+          injureLine = '我没受伤，一点都没。';
+        }
+      } else if (roll < 0.90) {
+        /* 重名（夜 10 起） */
+        if (cfg.night >= 10 && st.house.humans.length) {
+          const someone2 = pick(st, st.house.humans);
+          v.conflict = { type: 'name_duplicate', detail: `他报了「${someone2.name}」，可那人就在屋里。` };
+          nameLine = someone2.name;
+        }
+      }
+      /* 伪人普遍的记忆含糊 */
+      if (chance(st, 0.35)) knowsLine = '这楼……我来过。好像来过。';
+    }
+
+    v.answers = {
+      origin: { text: originLine },
+      seen: { text: seenLine },
+      alone: { text: aloneLine },
+      knows: { text: knowsLine + (chance(st, 0.2) ? `（提到了${someone.name}）` : '') },
+      injure: { text: injureLine },
+      time: { text: timeLine },
+      ate: { text: ateLine },
+      name: { text: nameLine }
+    };
+  }
+
+  /* ---------------------------------------------------------------- 计分 */
+  function scoreOf(st, v) {
+    let s = 0;
+    v.features.forEach(id => { if (F[id]) s += F[id].weight; });
+    if (v.conflict) s += 25;
+    if (v.features.includes('stare_at_you')) s += 0;
+    return s;
+  }
+
+  /* -------------------------------------------------------------- 开始夜晚 */
+  function startNight(st) {
+    st.night += 1;
+    const cfg = nightConfig(st.night);
+    st.nightCfg = cfg;
+    st.vi = 0;
+    st.result = null;
+    st.settle = null;
+    st.nightSheltered = 0;
+    st.nightKilled = 0;
+    st.nightWrong = 0;
+    st.recap = [];
+    st.alert = 3;
+    st.ammo = D.ECONOMY.ammo.shotgunPerNight;
+
+    /* 官方播报 */
+    st.broadcast = makeBroadcast(st, cfg);
+
+    /* 访客序列 */
+    const count = Math.max(1, Math.min(6, cfg.visitors));
+    st.visitors = [];
+    st.vi = -1;
+    for (let i = 0; i < count; i++) {
+      st.vi = i;
+      const v = makeVisitor(st, cfg);
+      if (st.night === 1) {
+        v.isImpostor = false;
+        v.features = v.features.filter(f => false);
+        v.conflict = null;
+        v.answers.ate = { text: '三天没吃正经东西了，牙缝里都是渣。' };
+        buildAnswersTeeth(v);
+      }
+      v.suspicion = scoreOf(st, v);
+      st.visitors.push(v);
+    }
+    st.vi = 0;
+    st.phase = 'night';
+    track(st, 'night_start', { night: st.night, visitors: count, rate: cfg.impostorRate });
+    return st;
+  }
+
+  function buildAnswersTeeth(v) {
+    v.answers.ate = { text: '三天没吃正经东西了，牙缝里都是渣。' };
+  }
+
+  function makeBroadcast(st, cfg) {
+    const night = cfg.night;
+    if (night === 1) {
+      return { featureId: 'teeth_perfect', truthful: true, text: '系统播报：伪人拥有一口洁白而整齐的牙齿。发现此特征，请拒绝其进入。', warn: '今夜必须庇护至少 1 名人类，否则它们会破门。' };
+    }
+    const accuracy = cfg.accuracy == null ? 0.7 : cfg.accuracy;
+    const truthful = rnd(st) < accuracy;
+    const pool = D.FEATURES.filter(f => f.unlockNight <= night && f.slot !== 'talk');
+    let feat, text;
+    if (truthful) {
+      feat = pick(st, pool.filter(f => f.weight > 0));
+    } else if (rnd(st) < 0.55 && pool.some(f => f.type === 'counter')) {
+      /* 最恶毒的一种：官方把「真人特征」说成伪人特征 */
+      feat = pick(st, pool.filter(f => f.type === 'counter'));
+    } else {
+      feat = pick(st, pool.filter(f => f.weight > 0));
+    }
+    const tpl = truthful ? pick(st, D.BROADCAST_RIGHT) : pick(st, D.BROADCAST_WRONG);
+    text = tpl.replace('{feature}', F[feat.id].name);
+    return { featureId: feat.id, truthful, text, warn: null };
+  }
+
+  const current = st => st.visitors[st.vi] || null;
+
+  /* ---------------------------------------------------------------- 观察 */
+  function observe(st, slotId) {
+    const v = current(st);
+    const slot = D.SLOTS.find(s => s.id === slotId);
+    if (!v || !slot) return { ok: false, reason: '没有目标' };
+    if (v.revealed.includes(slotId)) return { ok: false, reason: '这个位置已经看过了' };
+    if (st.alert < slot.cost) return { ok: false, reason: '警觉值不够了' };
+
+    st.alert -= slot.cost;
+    v.revealed.push(slotId);
+    const entries = [];
+    const isHit = v.features.some(id => F[id] && F[id].slot === slotId);
+
+    const visible = v.features.filter(id => F[id] && F[id].slot === slotId);
+    if (visible.length) {
+      visible.forEach(id => entries.push({ featureId: id, text: F[id].tell || F[id].short, short: F[id].short, tone: F[id].weight > 0 ? 'warn' : 'good' }));
+    } else {
+      const others = v.features.filter(id => F[id]).map(id => F[id]);
+      const cleanText = cleanLineFor(slotId, st, v);
+      entries.push({ featureId: null, text: cleanText.text, short: cleanText.short, tone: 'neutral' });
+    }
+
+    /* 走廊额外：同伴 */
+    if (slotId === 'hall' && v.hasCompanion) {
+      entries.push({
+        featureId: 'companion', tone: 'warn',
+        short: '走廊：还有一个人影',
+        text: '走廊尽头还站着一个人。你数了一下——门外这位，加上那个人，正好两个影子。'
+      });
+    }
+    /* 脚部：影子 */
+    if (slotId === 'feet' && v.features.includes('shadow_wrong') && chance(st, 0.35)) {
+      entries.push({ featureId: 'shadow_wrong_extra', tone: 'warn', short: '影子：比人慢半拍', text: '他抬手的瞬间，影子晚了半秒才跟上来。' });
+    }
+    /* 照明设施：一定给完整信息；否则小概率模糊 */
+    if (!st.facilities.lighting && chance(st, 0.12)) {
+      entries.push({ featureId: 'blur', tone: 'muted', short: '看不太清', text: '门缝的光太窄，你看不真切。也许该装一盏灯。' });
+    }
+
+    if (!v.seen) v.seen = [];
+    entries.forEach(e => { if (e.short) v.seen.push(e.short); });
+    track(st, 'observe_click', { slot: slotId, hit: isHit });
+    return { ok: true, slot: slotId, entries };
+  }
+
+  function cleanLineFor(slotId, st, v) {
+    const f = D.FEATURES.find(x => x.slot === slotId && x.clean);
+    if (f) return { text: f.clean, short: f.cleanShort || f.short };
+    const map = {
+      face: { text: '一张普通的脸，眼白有血丝，睫毛上挂着灰。', short: '脸：正常' },
+      hand: { text: '手指粗糙，指甲剪得不齐，缝里有灰。', short: '手：正常' },
+      feet: { text: '鞋是一双旧的帆布鞋，鞋带断了一根。', short: '脚下：正常' },
+      body: { text: '衣服皱巴巴，口袋鼓着，看不出装了什么。', short: '全身：正常' },
+      hall: { text: '走廊里只有他一个人，声控灯灭了大半。', short: '走廊：只有他' }
+    };
+    return map[slotId] || { text: '看不出什么。', short: '正常' };
+  }
+
+  /* ---------------------------------------------------------------- 对话 */
+  function ask(st, qid) {
+    const v = current(st);
+    if (!v) return { ok: false, reason: '没有目标' };
+    if (v.asked.includes(qid)) return { ok: false, reason: '问过了' };
+    if (v.asked.length >= 3) return { ok: false, reason: '只能问三句' };
+    v.asked.push(qid);
+    const a = v.answers[qid];
+    track(st, 'talk_question', { q: qid });
+    return { ok: true, qid, text: a ? a.text : '他张了张嘴，没出声。', left: 3 - v.asked.length };
+  }
+
+  /* ---------------------------------------------------------------- 决策 */
+  function decide(st, action) {
+    const v = current(st);
+    if (!v) return { ok: false };
+    const res = { ok: true, action, truth: v.isImpostor ? 'impostor' : 'human', visitor: v };
+    st.stats.decisions += 1;
+
+    if (action === 'shoot') {
+      if (st.ammo <= 0) return { ok: false, reason: '没有子弹了' };
+      st.ammo -= 1;
+      if (v.isImpostor) {
+        st.gold += D.ECONOMY.rewards.killImpostor;
+        st.reputation = clamp(st.reputation + 5, 0, 100);
+        st.stats.kills += 1;
+        st.nightKilled += 1;
+        st.stats.correct += 1;
+        res.text = D.TEXT.shootImpostor;
+        res.delta = { gold: +15, rep: +5 };
+        const loot = pick(st, ['子弹 ×2', '木板 ×3', '零件 ×1']);
+        res.loot = loot;
+        track(st, 'decision', { action, truth: 'impostor', correct: true });
+      } else {
+        const before = st.gold;
+        st.gold = Math.max(0, st.gold + D.ECONOMY.penalty.killHumanGold);
+        const lost = before - st.gold;
+        st.reputation = clamp(st.reputation + D.ECONOMY.rep.killHuman, 0, 100);
+        st.stats.wrongKills += 1;
+        st.nightWrong += 1;
+        st.stats.misjudge += 1;
+        st.memorial.push({ name: v.name, night: st.night });
+        res.text = D.TEXT.shootHuman;
+        res.delta = { gold: -lost, rep: -30 };
+        res.grim = true;
+        track(st, 'misjudge', { night: st.night, name: v.name });
+      }
+    } else if (action === 'open') {
+      if (v.isImpostor) {
+        st.house.impostors += 1;
+        st.stats.misjudge += 1;
+        res.text = D.TEXT.openImpostor;
+        res.delta = { rep: 0 };
+        track(st, 'decision', { action, truth: 'impostor', correct: false });
+      } else {
+        st.house.humans.push({ name: v.name, tag: v.tag.name, loyalty: 100 });
+        st.nightSheltered += 1;
+        st.stats.sheltered += 1;
+        st.stats.correct += 1;
+        st.gold += D.ECONOMY.rewards.shelterHuman;
+        const over = st.house.humans.length > st.beds.capacity;
+        st.reputation = clamp(st.reputation + (over ? 1 : D.ECONOMY.rep.shelterHuman), 0, 100);
+        res.text = over ? D.TEXT.openHuman + '\n床位不够了，他只能睡在地上。' : D.TEXT.openHuman;
+        res.delta = { gold: +10, rep: over ? +1 : +3 };
+        track(st, 'decision', { action, truth: 'human', correct: true, over });
+      }
+    } else if (action === 'reject') {
+      st.stats.rejected += 1;
+      if (v.isImpostor) {
+        res.text = D.TEXT.rejectImpostor;
+        res.delta = { rep: 0 };
+        st.stats.correct += 1;
+        track(st, 'decision', { action, truth: 'impostor', correct: true });
+      } else {
+        st.reputation = clamp(st.reputation + D.ECONOMY.rep.rejectHuman, 0, 100);
+        st.stats.misjudge += 1;
+        let dead = chance(st, 0.3);
+        if (dead) {
+          st.stats.wrongKills += 0; /* 不算你杀，但记在账上 */
+          res.text = D.TEXT.rejectHuman + '\n第二天早上，你听说他冻死在楼道里。';
+          res.grim = true;
+          st.memorial.push({ name: v.name, night: st.night, faint: true });
+        } else {
+          res.text = D.TEXT.rejectHuman;
+        }
+        res.delta = { rep: -5 };
+        track(st, 'decision', { action, truth: 'human', correct: false });
+      }
+    }
+
+    res.suspicion = scoreOf(st, v);
+    v.verdict = action;
+    st.result = res;
+    return res;
+  }
+
+  function nextVisitor(st) {
+    st.result = null;
+    st.vi += 1;
+    st.alert = Math.max(st.alert, 0);
+    if (st.vi >= st.visitors.length) return { done: true };
+    return { done: false, visitor: st.visitors[st.vi] };
+  }
+
+  /* -------------------------------------------------------------- 夜半事件 */
+  function midnight(st) {
+    const ev = [];
+    const humans = st.house.humans.length;
+    const imps = st.house.impostors;
+
+    /* 进屋的人，各自留下一点痕迹 */
+    st.visitors.forEach(v => {
+      const TA = v.she ? '她' : '他';
+      if (v.verdict === 'reject') {
+        ev.push({
+          type: 'uneasy',
+          text: v.isImpostor
+            ? `门外的脚步声走远了，又回来。${v.name}在门缝底下站了很久，指节一下一下敲着门板，节奏始终一样。`
+            : `门外的脚步声走远了。你听见${v.name}在楼梯口坐下，${TA}没有哭，只是很慢地喘。半夜，那声音没有了。`
+        });
+        return;
+      }
+      if (v.verdict !== 'open') return;
+      if (v.isImpostor) {
+        ev.push({ type: 'in', text: `${v.name}进门时低着头，在门槛上蹭了两下鞋。${TA}没脱鞋，也没看你。` });
+      } else {
+        ev.push({ type: 'in', text: `${v.name}进来就靠着墙坐下了，一直在发抖。${TA}把口袋里最后半包饼干放在桌上。` });
+      }
+    });
+
+    if (imps >= 2) {
+      ev.push({ type: 'breach', text: `屋里有两个伪人。凌晨三点，你听见它们同时从床上坐起来。` });
+    } else if (imps === 1 && humans >= 1) {
+      const p = st.facilities.clinic ? 0.15 : 0.3;
+      if (chance(st, p)) {
+        const victim = pick(st, st.house.humans);
+        st.house.humans = st.house.humans.filter(h => h !== victim);
+        ev.push({ type: 'night_kill', text: `夜半，你被一声短促的呜咽吵醒。${victim.name}的床是空的，只有一片湿痕。` });
+        st.stats.nightLoss = (st.stats.nightLoss || 0) + 1;
+      } else {
+        ev.push({ type: 'uneasy', text: `门外的人一夜没走。你听见指甲沿着门缝，缓慢地来回刮。` });
+      }
+    }
+
+    if (humans === 0 && st.nightSheltered === 0) {
+      ev.push({ type: 'breach', text: '这一夜你没有接纳任何人。按规矩，门外的东西可以进来。' });
+    }
+
+    if (st.house.impostors > 0) {
+      const dmg = 6 * st.house.impostors + randInt(st, 2, 8);
+      st.door.hp = Math.max(0, st.door.hp - dmg);
+      ev.push({ type: 'door', text: `门被撞了三下，门框上落了灰。耐久 −${dmg}。` });
+      if (st.door.hp <= 0) {
+        st.over = { type: 'breach', text: '门轴断了。你只来得及退到床边，然后就什么都不知道了。' };
+        ev.push({ type: 'broken', text: '门，守不住了。' });
+      } else {
+        /* 守住：伪人被赶走 */
+        st.house.impostors = 0;
+      }
+    }
+
+    st.recap.push(...ev);
+    return ev;
+  }
+
+  /* ---------------------------------------------------------------- 结算 */
+  function finishNight(st) {
+    st.phase = 'settle';
+    const events = midnight(st);
+
+    const humans = st.house.humans.length;
+    let foodCost = humans * D.ECONOMY.costs.foodPerPerson;
+    if (st.facilities.kitchen) foodCost = Math.ceil(foodCost * 0.75);
+    st.food -= foodCost;
+
+    const shelterGold = st.nightSheltered * D.ECONOMY.rewards.shelterHuman;
+    const killGold = st.nightKilled * D.ECONOMY.rewards.killImpostor;
+    const survive = D.ECONOMY.rewards.nightSurvive;
+    st.gold += survive;
+    st.stats.nightsSurvived += 1;
+
+    const total = st.stats.decisions || 1;
+    const correctRate = st.stats.correct / total;
+
+    const settle = {
+      night: st.night,
+      sheltered: st.nightSheltered,
+      killed: st.nightKilled,
+      wrong: st.nightWrong,
+      gold: shelterGold + killGold + survive,
+      food: -foodCost,
+      humans, imps: st.house.impostors,
+      foodLeft: st.food,
+      correctRate,
+      events,
+      over: st.over
+    };
+    st.settle = settle;
+    settle.starving = st.food < 0;
+
+    if (st.food < 0) {
+      st.food = 0;
+      settle.foodLeft = 0;
+      st.recap.push({ type: 'starve', text: '厨房空了。明天所有人都会饿着，看东西会看错。' });
+    }
+    if (st.over) st.phase = 'over';
+    track(st, 'dawn_settle', { night: st.night, gold: settle.gold, humans });
+    return settle;
+  }
+
+  /* ------------------------------------------------------------ 复盘解释 */
+  function explain(st, v) {
+    const lines = [];
+    const acted = { open: '你开了门', reject: '你没开门', shoot: '你开了枪' }[v.verdict] || '你没来得及决定';
+    const TA = v.she ? '她' : '他';
+    lines.push(`${acted}。${TA}${v.isImpostor ? '确实是伪人' : '是个人'}。`);
+    if (v.seen && v.seen.length) lines.push('你注意到的：' + v.seen.slice(0, 4).map(function (t) { return t.replace('：', ' '); }).join('；') + '。');
+    else lines.push('你什么都没看清，就做了决定。');
+    const hit = v.features.filter(id => F[id] && F[id].weight > 0).map(id => F[id].name);
+    const neg = v.features.filter(id => F[id] && F[id].weight < 0).map(id => F[id].name);
+    if (hit.length) lines.push('他身上带着：' + hit.join('、') + '。');
+    if (neg.length) lines.push('反证：' + neg.join('、') + '。');
+    if (v.conflict) lines.push('他自己说漏了：' + v.conflict.detail);
+    if (v.hasCompanion) lines.push('走廊里还有第二个影子。');
+    return lines;
+  }
+
+  /* ------------------------------------------------------------- 商店 */
+  function buy(st, itemId) {
+    const nextDoor = D.DOORS.find(d => d.level === st.door.level + 1);
+    const nextBed = D.BEDS.find(b => b.level === st.beds.level + 1);
+    if (itemId === 'door') {
+      if (!nextDoor) return { ok: false, reason: '已经是最高级' };
+      if (st.night + 1 < nextDoor.unlockNight && st.night < nextDoor.unlockNight) return { ok: false, reason: `第 ${nextDoor.unlockNight} 夜解锁` };
+      if (st.gold < nextDoor.cost) return { ok: false, reason: '金币不够' };
+      st.gold -= nextDoor.cost;
+      st.door.level = nextDoor.level;
+      st.door.max = nextDoor.durability;
+      st.door.hp = nextDoor.durability;
+      track(st, 'upgrade', { id: 'door', level: nextDoor.level });
+      return { ok: true, name: nextDoor.name };
+    }
+    if (itemId === 'beds') {
+      if (!nextBed) return { ok: false, reason: '已经是最高级' };
+      if (st.gold < nextBed.cost) return { ok: false, reason: '金币不够' };
+      st.gold -= nextBed.cost;
+      st.beds.level = nextBed.level;
+      st.beds.capacity = nextBed.capacity;
+      track(st, 'upgrade', { id: 'beds', level: nextBed.level });
+      return { ok: true, name: nextBed.name };
+    }
+    if (itemId === 'food') {
+      if (st.gold < 3) return { ok: false, reason: '金币不够' };
+      st.gold -= 3;
+      st.food += 3;
+      return { ok: true, name: '3 份食物' };
+    }
+    if (itemId === 'repair') {
+      const missing = st.door.max - st.door.hp;
+      if (missing <= 0) return { ok: false, reason: '门是完好的' };
+      const cost = Math.ceil(missing / 10) * D.ECONOMY.costs.doorRepairPer10;
+      if (st.gold < cost) return { ok: false, reason: '金币不够' };
+      st.gold -= cost;
+      st.door.hp = st.door.max;
+      return { ok: true, name: '门已修好' };
+    }
+    const fac = D.FACILITIES.find(f => f.id === itemId);
+    if (fac) {
+      if (st.facilities[fac.id]) return { ok: false, reason: '已经有了' };
+      if (st.gold < fac.cost) return { ok: false, reason: '金币不够' };
+      st.gold -= fac.cost;
+      st.facilities[fac.id] = true;
+      track(st, 'upgrade', { id: fac.id });
+      return { ok: true, name: fac.name };
+    }
+    return { ok: false, reason: '未知道具' };
+  }
+
+  function nextNight(st) {
+    st.phase = 'night';
+    st.result = null;
+    return startNight(st);
+  }
+
+  /* ------------------------------------------------------------ 工具导出 */
+  return {
+    createRun, startNight, observe, ask, decide, nextVisitor,
+    finishNight, buy, nextNight, midnight, nightConfig, explain, scoreOf,
+    current, track, D
+  };
+});

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#08090B" />
+<title>KNOCKNIGHT · 敲门夜</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+
+    <!-- ══════════════════ 标题 ══════════════════ -->
+    <section id="screen-title" class="screen active">
+      <div class="gate"></div>
+      <div class="title-inner">
+        <p class="kicker">伪人末世 · 第 1 夜</p>
+        <h1 class="logo">KNOCK<span>NIGHT</span></h1>
+        <p class="logo-cn">敲 门 夜</p>
+        <p class="slogan">门外的每一声敲门，都可能是谎言。</p>
+
+        <ul class="rules">
+          <li><b>一</b> 白天不能出门。</li>
+          <li><b>二</b> 每晚必须庇护至少一个活人。</li>
+          <li><b>三</b> 屋里出现两个以上伪人，门就守不住了。</li>
+        </ul>
+
+        <div class="start-wrap">
+          <button id="btn-start" class="btn-primary">开始第一夜</button>
+          <button id="btn-continue" class="btn-ghost hidden">继续上一局 · 第 <span id="cont-night">1</span> 夜</button>
+        </div>
+        <p class="footnote">竖屏体验 · 建议戴耳机</p>
+      </div>
+    </section>
+
+    <!-- ══════════════════ 夜晚 ══════════════════ -->
+    <section id="screen-night" class="screen">
+
+      <header id="hud">
+        <div class="hud-left">
+          <span class="hud-night">第 <b id="hud-night">1</b> 夜</span>
+          <span class="hud-clock" id="hud-clock">23:50</span>
+        </div>
+        <div class="hud-right">
+          <span class="res gold"><i></i><b id="hud-gold">0</b></span>
+          <span class="res food"><i></i><b id="hud-food">24</b></span>
+          <span class="res rep"><i></i><b id="hud-rep">50</b></span>
+          <span class="res ammo"><i></i><b id="hud-ammo">2</b></span>
+          <button id="btn-mute" class="icon-btn" aria-label="声音开关">
+            <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 010 7"/></svg>
+          </button>
+        </div>
+        <div class="door-bar"><span id="door-fill"></span><em id="door-label">木门 10/10</em></div>
+      </header>
+
+      <main id="viewport">
+        <div id="art"></div>
+        <div id="vignette"></div>
+        <div id="knock-flash"></div>
+
+        <div id="visitor-card">
+          <div class="vc-line">
+            <span id="vc-name">—</span>
+            <span id="vc-tag" class="tag">—</span>
+          </div>
+          <div class="vc-sub" id="vc-sub">门外</div>
+        </div>
+
+        <div id="observe-badge" class="hidden">
+          <span id="observe-badge-text"></span>
+        </div>
+      </main>
+
+      <div id="speech">
+        <div class="speech-label"><span id="speech-who">访客</span></div>
+        <p id="speech-text">……</p>
+      </div>
+
+      <div id="evidence">
+        <div class="ev-head">
+          <button class="ev-tab active" data-tab="see">看到<b id="cnt-see">0</b></button>
+          <button class="ev-tab" data-tab="hear">听到<b id="cnt-hear">0</b></button>
+          <span class="alert-dots" title="警觉值">
+            <em>警觉</em>
+            <i class="dot on"></i><i class="dot on"></i><i class="dot on"></i>
+          </span>
+        </div>
+        <ul id="ev-list"></ul>
+      </div>
+
+      <div id="actions">
+        <button class="act" data-slot="face">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="9.5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="14.5" cy="10" r="1.2" fill="currentColor" stroke="none"/><path d="M9 15c1.6 1.4 4.4 1.4 6 0"/></svg>
+          <span>面部</span><em class="tick"></em>
+        </button>
+        <button class="act" data-slot="hand">
+          <svg viewBox="0 0 24 24"><path d="M8 20V10a1.5 1.5 0 013 0v4m0-6a1.5 1.5 0 013 0v6m0-4a1.5 1.5 0 013 0v6m0-3a1.5 1.5 0 013 0v5a6 6 0 01-6 6h-2a6 6 0 01-6-6v-3"/></svg>
+          <span>手部</span><em class="tick"></em>
+        </button>
+        <button class="act" data-slot="feet">
+          <svg viewBox="0 0 24 24"><path d="M7 4c2 0 3 2 3 5s-1 4-1 6 1 3 1 4a2 2 0 01-2 2H6a2 2 0 01-2-2V9c0-3 1-5 3-5z"/><path d="M17 4c2 0 3 2 3 5s-1 4-1 6 1 3 1 4a2 2 0 01-2 2h-2a2 2 0 01-2-2V9c0-3 1-5 3-5z"/></svg>
+          <span>脚下</span><em class="tick"></em>
+        </button>
+        <button class="act" data-slot="body">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.6"/><path d="M7 21v-5l-1.4-4A3 3 0 018.5 8h7a3 3 0 012.9 4L17 16v5"/><path d="M9 21v-6m6 6v-6"/></svg>
+          <span>全身</span><em class="tick"></em><b class="cost">1</b>
+        </button>
+        <button class="act" data-slot="hall">
+          <svg viewBox="0 0 24 24"><path d="M3 21V3h6v18"/><path d="M15 21V3h6v18"/><path d="M9 21v-4h6v4"/></svg>
+          <span>走廊</span><em class="tick"></em><b class="cost">1</b>
+        </button>
+        <button class="act act-talk" id="btn-talk">
+          <svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5z"/></svg>
+          <span>问话</span><em class="count" id="ask-count">3</em>
+        </button>
+      </div>
+
+      <div id="decide">
+        <button class="dec reject" data-act="reject">
+          <b>拒绝</b><small>让他走</small>
+        </button>
+        <button class="dec open" data-act="open">
+          <b>开门</b><small>收进来</small>
+        </button>
+        <button class="dec shoot" data-act="shoot">
+          <span class="hold-ring"></span>
+          <b>开枪</b><small id="shoot-sub">长按 0.8s</small>
+        </button>
+      </div>
+    </section>
+
+    <!-- ══════════════════ 黎明 / 升级 ══════════════════ -->
+    <section id="screen-dawn" class="screen">
+      <div class="dawn-scroll">
+        <div class="dawn-head">
+          <p class="kicker">天亮</p>
+          <h2>第 <b id="dawn-night">1</b> 夜结束</h2>
+          <p class="dawn-sub" id="dawn-sub">外面的光没有来，但你活到了早上。</p>
+        </div>
+        <div id="dawn-lines" class="dawn-lines"></div>
+        <div id="dawn-events" class="dawn-events"></div>
+        <div id="dawn-recap" class="dawn-recap"></div>
+
+        <div class="shop">
+          <div class="shop-head">
+            <h3>工棚</h3>
+            <span class="shop-gold">金币 <b id="shop-gold">0</b></span>
+          </div>
+          <div id="shop-list" class="shop-list"></div>
+          <p class="shop-hint" id="shop-hint"></p>
+        </div>
+
+        <div class="dawn-foot">
+          <button id="btn-next-night" class="btn-primary">进入第 <span id="next-night-no">2</span> 夜</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════════════ 结束 ══════════════════ -->
+    <section id="screen-over" class="screen">
+      <div class="over-inner">
+        <p class="kicker">门，守不住了</p>
+        <h2 id="over-title">你活到了第 <b>7</b> 夜</h2>
+        <div id="over-stats" class="over-stats"></div>
+        <button id="btn-restart" class="btn-primary">重新开始</button>
+      </div>
+    </section>
+
+    <!-- ══════════════════ 问话面板 ══════════════════ -->
+    <div id="sheet" class="sheet">
+      <div class="sheet-panel">
+        <div class="sheet-head">
+          <h3>问点什么</h3>
+          <span id="sheet-left">还剩 3 句</span>
+        </div>
+        <div id="q-list" class="q-list"></div>
+      </div>
+    </div>
+
+    <div id="toast"></div>
+    <div id="flash" class="flash"></div>
+  </div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/core.js"></script>
+<script src="js/art.js"></script>
+<script src="js/sfx.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

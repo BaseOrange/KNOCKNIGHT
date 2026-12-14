@@ -1,0 +1,230 @@
+/* KNOCKNIGHT · 数据层
+ * 来源：docs/config/*.json + docs/GDD.md
+ * 纯数据，无 DOM 依赖，浏览器挂 window.KNDATA，Node 走 module.exports
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.KNDATA = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  /* ---------------------------------------------------------------- 特征表 */
+  const FEATURES = [
+    {
+      id: 'teeth_perfect', name: '牙齿洁白整齐', weight: 40, unlockNight: 1, slot: 'face',
+      tell: '他咧嘴喘气。牙白得不正常——没有一丝牙垢，齿列齐得像牙模，灯光一照反出湿冷的高光。',
+      short: '牙齿：洁白反光',
+      clean: '他张嘴说话，牙缝里塞着东西，右下门牙缺了个小角，边缘发黄。',
+      cleanShort: '牙齿：发黄、有缺口'
+    },
+    {
+      id: 'has_wound', name: '身上有伤', weight: -20, unlockNight: 2, slot: 'body',
+      tell: '小臂上一道划伤，血已经结痂发黑；衣服下摆蹭着暗红，是拖过的痕迹。',
+      short: '伤口：有血痂',
+      clean: '身上没有伤，衣服干净得可疑，连褶子都是新的。',
+      cleanShort: '身上：无伤'
+    },
+    {
+      id: 'muddy_shoes', name: '鞋底有泥', weight: -15, unlockNight: 3, slot: 'feet',
+      tell: '鞋帮上糊着干泥，裤脚卷到小腿，边缘磨得起毛——是走了一整夜路的人。',
+      short: '鞋：泥、裤脚磨破',
+      clean: '鞋底干干净净，鞋面没有灰，像是刚从盒子里拿出来。',
+      cleanShort: '鞋：干净无灰'
+    },
+    {
+      id: 'nail_clean', name: '指甲过干净', weight: 15, unlockNight: 3, slot: 'hand',
+      tell: '指甲修得极短，缝里干干净净。这种天，谁还有空修指甲？',
+      short: '指甲：修得极短',
+      clean: '指甲缝里全是黑泥，食指关节裂了一道口子。'
+    },
+    {
+      id: 'no_blink', name: '长时间不眨眼', weight: 35, unlockNight: 4, slot: 'face',
+      tell: '你盯着他看了十秒。走廊灯闪了两下，他一次都没眨眼。',
+      short: '眼睛：十秒未眨眼',
+      clean: '他眨眼的频率很快，被灯晃得一直揉眼睛。'
+    },
+    {
+      id: 'speech_conflict', name: '对话前后矛盾', weight: 25, unlockNight: 5, slot: 'talk',
+      tell: '', short: '证词：前后矛盾', clean: ''
+    },
+    {
+      id: 'stare_at_you', name: '盯着你，不看床位', weight: 20, unlockNight: 6, slot: 'hall',
+      tell: '门开了条缝，他的视线没往屋里扫，直直钉在你脸上，像在数你还剩几颗牙。',
+      short: '走廊：视线只在你身上',
+      clean: '他先是往屋里瞟了一眼，看有没有空床位，然后才看你。'
+    },
+    {
+      id: 'shadow_wrong', name: '影子方向错误', weight: 40, unlockNight: 7, slot: 'feet',
+      tell: '走廊灯在你右手边。他的影子却铺在左边，一动不动，比人慢半拍。',
+      short: '影子：方向反了',
+      clean: '影子朝门口拉长，随他晃动，是正常的。'
+    },
+    {
+      id: 'cold_skin', name: '体温过低', weight: 35, unlockNight: 9, slot: 'hand',
+      tell: '你递水过去，他接的时候指尖擦过你的手背——比铁门还凉，凉得像刚从水里捞出来。',
+      short: '体温：冰得反常',
+      clean: '手背是热的，掌心全是汗。'
+    },
+    {
+      id: 'name_duplicate', name: '报出屋内名字', weight: 30, unlockNight: 10, slot: 'talk',
+      tell: '', short: '证词：报了屋里人的名字', clean: ''
+    },
+    {
+      id: 'mirror_delay', name: '镜中动作延迟', weight: 45, unlockNight: 12, slot: 'hall',
+      tell: '', short: '镜面：动作慢半拍', clean: ''
+    },
+    {
+      id: 'uses_weapon', name: '持械且会用', weight: 50, unlockNight: 14, slot: 'body',
+      tell: '腰后别着一把羊角锤，柄上缠着胶带，被手掌磨得发亮——是常用的东西。',
+      short: '身上：别着羊角锤',
+      clean: '两手空空，指甲缝里连铁锈都没有。'
+    },
+    {
+      id: 'copy_face', name: '模仿你认识的人', weight: 60, unlockNight: 18, slot: 'face',
+      tell: '这张脸你见过。但笑起来的时候，嘴角比记忆里多抬了半毫米，眼睛没跟着弯。',
+      short: '脸：像熟人，差半毫米',
+      clean: '一张陌生脸，五官没有哪一处让你想起谁。'
+    }
+  ];
+
+  /* -------------------------------------------------------------- 观察槽表 */
+  const SLOTS = [
+    { id: 'face', name: '面部', cost: 0, hint: '牙齿 / 眼睛' },
+    { id: 'hand', name: '手部', cost: 0, hint: '指甲 / 体温' },
+    { id: 'feet', name: '脚下', cost: 0, hint: '鞋 / 影子' },
+    { id: 'body', name: '全身', cost: 1, hint: '伤口 / 携带物' },
+    { id: 'hall', name: '走廊', cost: 1, hint: '同伴 / 视线' }
+  ];
+
+  /* -------------------------------------------------------------- 对话问题 */
+  const QUESTIONS = [
+    { id: 'origin', text: '你从哪来？' },
+    { id: 'seen', text: '路上见到什么了？' },
+    { id: 'alone', text: '你一个人？' },
+    { id: 'knows', text: '你认识这栋楼的人吗？' },
+    { id: 'injure', text: '你身上有伤？' },
+    { id: 'time', text: '外面现在几点？' },
+    { id: 'ate', text: '你吃什么了？' },
+    { id: 'name', text: '你叫什么？' }
+  ];
+
+  /* ---------------------------------------------------------------- 访客档 */
+  const TAGS = [
+    { id: 'schoolgirl', name: '女学生', title: '大三，文科', voice: '发抖、礼貌', line: '求求你……让我进去，外面有东西。' },
+    { id: 'schoolboy', name: '男学生', title: '大二，体育生', voice: '急、喘', line: '兄弟，开个门，我腿软了。' },
+    { id: 'delivery', name: '外卖员', title: '跑单的', voice: '客气、疲惫', line: '还有单没送完……能不能先躲一下。' },
+    { id: 'guard', name: '保安', title: '本楼夜班', voice: '沉、带命令感', line: '我是这栋楼的保安，让我进去。' },
+    { id: 'nurse', name: '护士', title: '二院急诊', voice: '冷静、快', line: '有伤员吗？我带了绷带。' },
+    { id: 'cook', name: '食堂阿姨', title: '三楼食堂', voice: '热络、大嗓门', line: '小同学，阿姨给你带了两个馒头。' },
+    { id: 'worker', name: '工人', title: '工地架子工', voice: '粗、闷', line: '开门吧，我这儿有撬棍，能帮你顶门。' },
+    { id: 'oldman', name: '老人', title: '退休教师', voice: '慢、重复', line: '孩子……我走不动了。' },
+    { id: 'kid', name: '小孩', title: '看着七八岁', voice: '低、几乎没有起伏', line: '哥哥，我妈妈在楼下等我。' },
+    { id: 'believer', name: '教徒', title: '自称「听道的」', voice: '平静得过分', line: '门会开的。它在等你开门。' },
+    { id: 'couple', name: '情侣', title: '自称和对象走散了', voice: '哭腔', line: '我男朋友还在楼下……求你让我先进去。' },
+    { id: 'landlord', name: '房东', title: '隔壁号楼业主', voice: '焦躁、要面子', line: '我租出去的房子，我总得躲一躲吧？' }
+  ];
+
+  const NAMES_M = ['陈默', '李巍', '王磊', '周衡', '赵岩', '孙野', '吴桐', '郑凯'];
+  const NAMES_F = ['林小满', '苏晴', '何瑶', '许清清', '叶薇', '唐棠', '沈书', '白露'];
+  const NAMES_X = ['阿杰', '小北', '老周', '阿康', '小雨', '小满'];
+
+  /* -------------------------------------------------------------- 地点素材 */
+  const PLACES = ['一号楼', '二号楼', '三号楼', '四号楼', '五号楼', '南区车棚', '地下车库', '校门口便利店', '七号厂房', '老食堂'];
+  const CROSS = ['西边的围墙缺口', '地下车库的通风井', '食堂后门', '天桥底下', '七号厂房的铁皮房'];
+
+  const SCENES = [
+    '七楼有个女人趴在栏杆上，一动不动',
+    '走廊的声控灯一路亮过来，到我门口灭了',
+    '有个人蹲在垃圾桶边上啃东西，我没敢看第二眼',
+    '楼梯间的血一直流到三楼，没干',
+    '广播还在放，里面没人说话，只有电流声',
+    '有人从后面跟着我，我跑起来他也跑，我停下他也停',
+    '楼下堆着十几双鞋，人不见了',
+    '每个门都敲过，没有一个开'
+  ];
+
+  /* -------------------------------------------------------------- 系统播报 */
+  const BROADCAST_RIGHT = [
+    '今日鉴别要点：{feature}。发现此特征者，请拒绝其进入。',
+    '通知：昨夜又有一户被破门。请务必核验{feature}后再开门。',
+    '安全提示：伪人无法完美模仿人体。留意{feature}。'
+  ];
+  const BROADCAST_WRONG = [
+    '今日鉴别要点：{feature}。发现此特征者，请拒绝其进入。',
+    '通知：经核实，{feature}者一律为人类，可放心接纳。',
+    '安全提示：近期谣言称{feature}即为伪人，官方已辟谣。'
+  ];
+
+  /* ------------------------------------------------------------ 夜晚节奏表 */
+  const NIGHTS = [
+    { night: 1, visitors: 1, impostorRate: 0.00, accuracy: null, teach: '牙齿', event: null },
+    { night: 2, visitors: 2, impostorRate: 0.30, accuracy: 0.90, teach: '第一次可能误判', event: null },
+    { night: 3, visitors: 2, impostorRate: 0.40, accuracy: 0.90, teach: '食物压力', event: null },
+    { night: 4, visitors: 3, impostorRate: 0.45, accuracy: 0.80, teach: '可能要开枪', event: null },
+    { night: 5, visitors: 3, impostorRate: 0.50, accuracy: 0.80, teach: '床位不足', event: null },
+    { night: 6, visitors: 4, impostorRate: 0.55, accuracy: 0.70, teach: '屋内混入伪人', event: 'night_kill' },
+    { night: 7, visitors: 4, impostorRate: 0.60, accuracy: 0.70, teach: '苍白男', event: 'boss' },
+    { night: 8, visitors: 4, impostorRate: 0.60, accuracy: 0.65, teach: '官方突查', event: 'official_raid' },
+    { night: 9, visitors: 5, impostorRate: 0.62, accuracy: 0.60, teach: '低温', event: null },
+    { night: 10, visitors: 5, impostorRate: 0.65, accuracy: 0.60, teach: '重名', event: 'floor_unlock' }
+  ];
+  const TIERS = [
+    { from: 1, to: 10, rate: [0.00, 0.65], acc: [0.90, 0.60] },
+    { from: 11, to: 25, rate: [0.62, 0.72], acc: [0.60, 0.55] },
+    { from: 26, to: 45, rate: [0.70, 0.80], acc: [0.55, 0.50] },
+    { from: 46, to: 70, rate: [0.78, 0.85], acc: [0.50, 0.50] },
+    { from: 71, to: 999, rate: [0.85, 0.90], acc: [0.50, 0.50] }
+  ];
+
+  /* ---------------------------------------------------------------- 升级树 */
+  const DOORS = [
+    { level: 1, name: '木门', durability: 10, cost: 0, unlockNight: 1, desc: '一撞就晃。' },
+    { level: 2, name: '加固木门', durability: 25, cost: 10, unlockNight: 1, desc: '钉了三道横撑，能顶住一次。' },
+    { level: 3, name: '铁门', durability: 60, cost: 30, unlockNight: 4, desc: '焊死了门轴，撞不开，只能砸。' },
+    { level: 4, name: '防盗门', durability: 150, cost: 80, unlockNight: 8, desc: '十二个锁点。开一次要半分钟。' },
+    { level: 5, name: '装甲门', durability: 400, cost: 200, unlockNight: 12, desc: '从一辆报废运钞车上拆的。' },
+    { level: 6, name: '复合装甲门', durability: 1000, cost: 500, unlockNight: 18, desc: '你不再需要听门外的声音了。' }
+  ];
+  const BEDS = [
+    { level: 1, name: '单人床 ×4', capacity: 4, cost: 0 },
+    { level: 2, name: '双层床', capacity: 8, cost: 30 },
+    { level: 3, name: '通铺', capacity: 16, cost: 100 },
+    { level: 4, name: '分区宿舍', capacity: 32, cost: 300 }
+  ];
+  const FACILITIES = [
+    { id: 'kitchen', name: '厨房', cost: 40, desc: '食物消耗 −25%' },
+    { id: 'lighting', name: '照明', cost: 25, desc: '观察必定给出完整信息' },
+    { id: 'radio', name: '收音机', cost: 60, desc: '提前一夜听到播报（可能被篡改）' },
+    { id: 'clinic', name: '医务室', cost: 80, desc: '夜半伤亡减半' }
+  ];
+
+  /* ---------------------------------------------------------------- 经济锚 */
+  const ECONOMY = {
+    start: { gold: 0, food: 24, capacity: 4, occupants: 1, reputation: 50, doorLevel: 1 },
+    rewards: { shelterHuman: 10, killImpostor: 15, nightSurvive: 2 },
+    costs: { foodPerPerson: 1, foodPrice: 1, doorRepairPer10: 5 },
+    rep: { shelterHuman: 3, killImpostor: 5, rejectHuman: -5, killHuman: -30, timeout: -2, min: 0, max: 100 },
+    penalty: { killHumanGold: -50, killHumanVisitorCut: 0.3, starveAccuracy: -0.15 },
+    ammo: { shotgunPerNight: 2 }
+  };
+
+  /* ------------------------------------------------------------------ 文案 */
+  const TEXT = {
+    rule1: '白天不能出门。',
+    rule2: '每晚必须庇护至少一个活人，否则它们会来敲门。',
+    rule3: '屋里出现两个以上伪人，门就守不住了。',
+    openHuman: '门开了。他连声道谢，缩到墙角，抱着膝盖发抖。',
+    openImpostor: '他跨过门槛，脚步很轻。回头冲你笑了一下——牙齿白得反光。',
+    rejectHuman: '你把门链扣回去。他在外面站了很久，才慢慢下楼。',
+    rejectImpostor: '门缝里的脸没有任何变化。三秒后，你听见指甲在门上刮了一下。',
+    shootHuman: '枪响。他往后倒，眼睛还睁着，嘴唇动了一下：「我……只是想吃口热的。」',
+    shootImpostor: '枪响。它没有倒，而是直挺挺地立在原地，然后从中间裂开，流出黑色的东西。',
+    timeout: '你犹豫得太久。门外的人脚步声远去，消失在楼道深处。'
+  };
+
+  return {
+    FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
+    PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG,
+    NIGHTS, TIERS, DOORS, BEDS, FACILITIES, ECONOMY, TEXT
+  };
+});
