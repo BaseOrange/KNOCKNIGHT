@@ -38,13 +38,14 @@
   function figure(v) {
     /* 原著角色：专属立绘，不再走随机访客剪影 */
     if (v && v.canon) {
+      const artId = v.canonArt || v.canon;
       return `
 <div class="kn-art kn-canon-figure">
   <img class="kn-art-bg" src="assets/art/night-door.png" alt="" draggable="false">
   <div class="kn-canon-glow"></div>
   <div class="kn-canon-frame">
-    ${npcPortrait(v.canon)}
-    <img class="kn-canon-img" src="assets/art/npc/canon-${v.canon}.png" alt="${v.name || ''}" draggable="false" onerror="this.style.display='none'">
+    ${npcPortrait(artId)}
+    <img class="kn-canon-img" src="assets/art/npc/canon-${artId}.png" alt="${v.name || ''}" draggable="false" onerror="this.style.display='none'">
   </div>
   <div class="kn-art-shade"></div>
   <div class="kn-portrait-scan"></div>

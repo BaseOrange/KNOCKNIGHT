@@ -22,7 +22,11 @@ function play(seed) {
     for (const v of st.visitors) {
       assert(typeof v.isImpostor === 'boolean', 'visitor truth flag');
       assert(Array.isArray(v.features), 'features array');
-      if (st.night === 1) assert(v.isImpostor === false, 'night1 must be human');
+      if (st.night === 1) {
+        assert(st.visitors.length === 2, 'night1 must have 2 visitors');
+        assert(st.visitors[0].name === '纪瑶瑶' && st.visitors[0].isImpostor === false, 'night1 first visitor is human 纪瑶瑶');
+        assert(st.visitors[1].name === '苏小雅' && st.visitors[1].isImpostor === true, 'night1 second visitor is impostor 苏小雅');
+      }
     }
 
     let guard = 0;

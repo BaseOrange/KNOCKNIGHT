@@ -137,7 +137,39 @@
       bio: '穿着一条白裙，站在门外的时候手抖得厉害。她说是从教学楼一路躲过来的，鞋跟早就断了。',
       quote: '如果是你，你会开门吗？',
       isImpostor: false,
-      answers: { origin: '教学楼那边……我从三楼一直跑下来的。', alone: '我、我本来是和朋友一起的，后来走散了。' }
+      answers: {
+        origin: '教学楼那边……我从三楼一直跑下来的。',
+        alone: '我、我本来是和朋友一起的，后来走散了。',
+        ate: '两天没吃东西了，牙有点酸……'
+      },
+      clues: {
+        face: {
+          text: '她说话时下意识抿了一下嘴。露出的牙齿是象牙白，泛着一点黄，右侧虎牙微微往外凸——普通人该有的样子。',
+          short: '牙齿：象牙白略黄，虎牙微凸',
+          tone: 'good'
+        }
+      }
+    },
+    {
+      id: 'fake_suxiaoya', name: '苏小雅', night: 1,
+      tag: { id: 'schoolgirl', name: '女学生', title: '纪瑶瑶的闺蜜', voice: '轻、一直在道歉', line: '我是小雅，纪瑶瑶的朋友……她在里面吗？' },
+      role: '“纪瑶瑶的闺蜜” · 伪人',
+      bio: '她顶着苏小雅的脸站在门外，笑起来嘴角几乎不动。牙齿白得反光，齿列齐得像牙模。',
+      quote: '别把我看错。',
+      isImpostor: true,
+      art: 'suxiaoya',
+      features: ['teeth_perfect'],
+      answers: {
+        origin: '宿舍楼东边，我躲在洗衣房里。',
+        alone: '没有，我一个人。瑶瑶先走的。'
+      },
+      clues: {
+        face: {
+          text: '她笑起来时嘴唇几乎没有动。牙齿整齐得不正常，白得发亮，像一排刚拆封的瓷片。',
+          short: '牙齿：洁白整齐，反光',
+          tone: 'warn'
+        }
+      }
     },
     {
       id: 'suxiaoya', name: '苏小雅', night: 2,
@@ -168,6 +200,18 @@
     }
   ];
 
+  /* 主线脚本：指定夜里按顺序出场的原著访客 */
+  const NIGHT_SCRIPTS = {
+    1: [
+      { canon: 'jiyaoyao' },
+      { canon: 'fake_suxiaoya' }
+    ]
+  };
+
+  const CANON_NOTES = {
+    1: '原著第 1 夜：纪瑶瑶先到，随后“苏小雅”来敲门。牙口检查暴露了后者——她不是人。'
+  };
+
   /* -------------------------------------------------------------- 地点素材 */
   const PLACES = ['一号楼', '二号楼', '三号楼', '四号楼', '五号楼', '南区车棚', '地下车库', '校门口便利店', '七号厂房', '老食堂'];
   const CROSS = ['西边的围墙缺口', '地下车库的通风井', '食堂后门', '天桥底下', '七号厂房的铁皮房'];
@@ -197,7 +241,7 @@
 
   /* ------------------------------------------------------------ 夜晚节奏表 */
   const NIGHTS = [
-    { night: 1, visitors: 1, impostorRate: 0.00, accuracy: null, teach: '牙齿', event: null },
+    { night: 1, visitors: 2, impostorRate: 0.50, accuracy: null, teach: '牙齿', event: null },
     { night: 2, visitors: 2, impostorRate: 0.30, accuracy: 0.90, teach: '第一次可能误判', event: null },
     { night: 3, visitors: 2, impostorRate: 0.40, accuracy: 0.90, teach: '食物压力', event: null },
     { night: 4, visitors: 3, impostorRate: 0.45, accuracy: 0.80, teach: '可能要开枪', event: null },
@@ -258,13 +302,13 @@
     rejectHuman: '你把门链扣回去。他在外面站了很久，才慢慢下楼。',
     rejectImpostor: '门缝里的脸没有任何变化。三秒后，你听见指甲在门上刮了一下。',
     shootHuman: '枪响。他往后倒，眼睛还睁着，嘴唇动了一下：「我……只是想吃口热的。」',
-    shootImpostor: '枪响。它没有倒，而是直挺挺地立在原地，然后从中间裂开，流出黑色的东西。',
+    shootImpostor: '枪响。它没有倒，而是直挺挺地立在原地，然后从中间裂开，流出黑色的血。',
     timeout: '你犹豫得太久。门外的人脚步声远去，消失在楼道深处。'
   };
 
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
-    CANON,
+    CANON, NIGHT_SCRIPTS, CANON_NOTES,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, ECONOMY, TEXT
   };

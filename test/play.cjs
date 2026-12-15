@@ -55,14 +55,15 @@ function check(name, cond, extra) {
   await js(`document.getElementById('btn-start').click()`);
   await sleep(3200);
   check('进入夜晚画面', await js(`document.getElementById('screen-night').classList.contains('active')`));
-  check('有访客名', (await txt('#vc-name')).length > 0 && (await txt('#vc-name')) !== '——', await txt('#vc-name'));
+  check('第 1 夜首访客是纪瑶瑶', (await txt('#vc-name')) === '纪瑶瑶', await txt('#vc-name'));
+  check('第 1 夜共 2 位访客', (await txt('#vc-sub')).includes('共 2 位'), await txt('#vc-sub'));
   check('弹药初始 2', (await txt('#hud-ammo')) === '2', await txt('#hud-ammo'));
 
   /* ---------- 观察免费槽 ---------- */
   await js(`document.querySelector('[data-slot="face"]').click()`);
   await sleep(300);
   const seenCount = await txt('#cnt-see');
-  check('观察到证据（或无效观察给空结果）', seenCount === '1' || seenCount === '0', seenCount);
+  check('纪瑶瑶面部得到牙齿反证', seenCount === '1' && (await txt('#ev-list')).includes('象牙白'), await txt('#ev-list'));
   const again = await js(`(()=>{const b=document.querySelector('[data-slot="face"]');return b.disabled})()`);
   check('同一槽不可重复观察', again === true);
 
@@ -75,26 +76,39 @@ function check(name, cond, extra) {
   check('得到回答（听到≥2）', Number(await txt('#cnt-hear')) >= 2, await txt('#cnt-hear'));
   check('剩余问话 2', (await txt('#ask-count')) === '2', await txt('#ask-count'));
 
-  /* ---------- 长按开枪 ---------- */
+  /* ---------- 开门收真人，推进到第二位 ---------- */
+  await js(`document.querySelector('#decide .dec.open').click()`);
+  await sleep(2200);
+  check('第 2 位访客是苏小雅', (await txt('#vc-name')) === '苏小雅', await txt('#vc-name'));
+  check('第 2 位显示共 2 位', (await txt('#vc-sub')).includes('共 2 位'), await txt('#vc-sub'));
+  check('庇护纪瑶瑶获得 10 金币', (await txt('#hud-gold')) === '10', await txt('#hud-gold'));
+
+  /* ---------- 观察假苏小雅 + 长按开枪 ---------- */
+  await js(`document.querySelector('[data-slot="face"]').click()`);
+  await sleep(300);
+  check('假苏小雅面部得到反常牙齿', (await txt('#ev-list')).includes('牙齿整齐得不正常') && (await txt('#ev-list')).includes('发亮'), await txt('#ev-list'));
   const box = await js(`(()=>{const r=document.querySelector('#decide .dec.shoot').getBoundingClientRect();return JSON.stringify({x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)})})()`);
   const { x, y } = JSON.parse(box);
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1, pointerType: 'mouse' });
   await sleep(1000);
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1, pointerType: 'mouse' });
-  await sleep(2600);
+  await sleep(250);
   const ammo = await txt('#hud-ammo');
   check('长按开枪消耗弹药', ammo === '1', ammo);
+  check('击杀伪人显示黑血', (await txt('#speech-text')).includes('黑色的血'), await txt('#speech-text'));
   const locked = await js(`(()=>{const b=document.querySelector('#decide .dec.open');return b.disabled})()`);
   check('决策后按钮锁定', locked === true);
 
-  /* 等这一夜走完（1 人夜） */
-  await sleep(2600);
+  /* 等这一夜走完（2 人夜） */
+  await sleep(3000);
   const onDawn = await js(`document.getElementById('screen-dawn').classList.contains('active')`);
   check('进入天亮结算', onDawn === true);
   const dawnText = await js(`document.getElementById('dawn-lines').textContent`);
   check('结算含庇护/击杀行', dawnText.includes('庇护') && dawnText.includes('击杀伪人'));
+  const dawnEvents = await js(`document.getElementById('dawn-events').textContent`);
+  check('结算显示原著纪要', dawnEvents.includes('原著纪要') && dawnEvents.includes('牙口检查'));
   const recap = await js(`document.getElementById('dawn-recap').textContent`);
-  check('复盘含真相', recap.includes('伪人') || recap.includes('人类'), recap.slice(0, 40));
+  check('复盘含两位访客', recap.includes('纪瑶瑶') && recap.includes('苏小雅'), recap.slice(0, 60));
   const shopCount = await js(`document.querySelectorAll('#shop-list .shop-item').length`);
   check('商店有可买项', shopCount >= 3, shopCount);
 

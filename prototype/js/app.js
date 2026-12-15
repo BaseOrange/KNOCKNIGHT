@@ -401,10 +401,15 @@
     const events = [];
     (settle.events || []).forEach(e => events.push(e));
     (st.recap || []).filter(r => r.type === 'starve').forEach(r => events.push(r));
-    el('dawn-events').innerHTML = events.map(e => {
+    const eventsHtml = events.map(e => {
       const cls = e.type === 'door' ? 'door' : e.type === 'uneasy' ? 'uneasy' : '';
       return `<div class="dawn-event ${cls}">${e.text}</div>`;
-    }).join('') || '<div class="dawn-event uneasy">这一夜很安静。安静得不像话。</div>';
+    }).join('');
+    const canonNote = D.CANON_NOTES && D.CANON_NOTES[st.night];
+    const noteHtml = canonNote
+      ? `<div class="dawn-canon"><h4>原著纪要</h4><p>${canonNote}</p></div>`
+      : '';
+    el('dawn-events').innerHTML = (eventsHtml + noteHtml) || '<div class="dawn-event uneasy">这一夜很安静。安静得不像话。</div>';
 
     /* 复盘：每位访客的真相 */
     const recap = st.visitors.map(v => {
