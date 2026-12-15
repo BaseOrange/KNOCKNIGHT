@@ -69,6 +69,11 @@
   }
 
   function fmt(n) { return (n >= 0 ? '' : '−') + Math.abs(n); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, c => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]
+    ));
+  }
 
   /* -------------------------------------------------------------- 存档读写 */
   function save() {
@@ -412,7 +417,11 @@
       SFX.play('click', 220);
     }
 
-    el('speech-who').textContent = '结果';
+    el('speech-who').textContent = r.blood === 'black'
+      ? '结果 · 黑血（伪人）'
+      : r.blood === 'red'
+        ? '结果 · 红血（真人）'
+        : '结果';
     el('speech-text').textContent = r.text;
     el('speech-text').classList.add('faded');
     renderHUD();
@@ -437,6 +446,11 @@
   /* ------------------------------------------------------------- 夜晚结束 */
   function endNight() {
     const settle = KN.finishNight(st);
+    if (settle && settle.pending) {
+      save();
+      showEntity();
+      return;
+    }
     save();
     renderDawn(settle);
     showScreen('dawn');
@@ -467,6 +481,18 @@
     if (settle.yields && settle.yields.length) {
       rows.push(['岗位产出', settle.yields.map(y => y.name + ' +' + y.amount).join(' · '), 'pos']);
     }
+    if (settle.nightLoss) {
+      rows.push(['夜半失踪', settle.nightLoss + ' 人', 'neg']);
+    }
+    if (settle.entity) {
+      rows.push([
+        '屋内清查',
+        settle.entity.success
+          ? `清除 ${settle.entity.killed} 个`
+          : `误杀 ${settle.entity.mistakes} 人`,
+        settle.entity.success ? 'pos' : 'neg'
+      ]);
+    }
     const battle = settle.battle || st.battle;
     if (battle) {
       rows.push([
@@ -486,7 +512,7 @@
     (settle.events || []).forEach(e => events.push(e));
     (st.recap || []).filter(r => r.type === 'starve').forEach(r => events.push(r));
     const eventsHtml = events.map(e => {
-      const cls = e.type === 'door' ? 'door' : e.type === 'uneasy' ? 'uneasy' : e.type === 'battle' ? 'battle' : '';
+      const cls = e.type === 'door' ? 'door' : e.type === 'uneasy' ? 'uneasy' : e.type === 'battle' ? 'battle' : e.type === 'entity' ? 'entity' : '';
       return `<div class="dawn-event ${cls}">${e.text}</div>`;
     }).join('');
     const canonNote = D.CANON_NOTES && D.CANON_NOTES[st.night];
@@ -531,6 +557,67 @@
     renderShop();
     el('next-night-no').textContent = st.night + 1;
     el('btn-next-night').textContent = '进入第 ' + (st.night + 1) + ' 夜';
+  }
+
+  /* ------------------------------------------------------------ M3 屋内清查 */
+  function showEntity() {
+    if (!st || !st.entity) return;
+    stopPaleTimer();
+    el('pale-man').classList.remove('on', 'low');
+    el('entity').classList.add('on');
+    renderEntity();
+  }
+
+  function renderEntity() {
+    const ent = st && st.entity;
+    if (!ent) return;
+    el('entity-title').textContent = ent.title || '凌晨三点';
+    el('entity-intro').textContent = ent.intro || '';
+    el('entity-suspects').innerHTML = ent.suspects.map(s => {
+      const cls = s.resolved ? ' checked ' + (s.outcome || '') : '';
+      return `<button class="entity-suspect${cls}" data-entity-id="${esc(s.id)}"${s.resolved ? ' disabled' : ''}>
+        <b>${esc(s.name)}</b><span>${esc(s.tag)} · ${esc(s.hint)}</span>
+      </button>`;
+    }).join('');
+    const box = el('entity-result');
+    const text = el('entity-result-text');
+    const btn = el('entity-continue');
+    if (ent.result) {
+      box.classList.remove('hidden');
+      text.textContent = ent.result.text;
+      text.className = ent.result.blood === 'black' ? 'blood-black' : ent.result.blood === 'red' ? 'blood-red' : '';
+      if (ent.resolved) {
+        btn.classList.remove('hidden');
+        btn.textContent = st.over ? '结束这一局' : '回到天亮';
+      } else {
+        btn.classList.add('hidden');
+      }
+    } else {
+      box.classList.add('hidden');
+      text.textContent = '';
+    }
+  }
+
+  function onEntityPick(id) {
+    if (!st || !st.entity) return;
+    const r = KN.entityInspect(st, id);
+    if (!r.ok) { toast(r.reason || '做不了'); return; }
+    SFX.play('click', 180);
+    renderHUD();
+    renderEntity();
+    save();
+  }
+
+  function entityContinue() {
+    if (!st || !st.entity) return;
+    const settle = st.entity.settle || st.settle;
+    el('entity').classList.remove('on');
+    if (!settle) return;
+    save();
+    renderDawn(settle);
+    showScreen('dawn');
+    SFX.play('dawn');
+    if (st.over) setTimeout(() => renderOver(), 900);
   }
 
   /* ------------------------------------------------------------ 苍白男事件 */
@@ -906,6 +993,7 @@
   function startNew() {
     stopPaleTimer();
     el('pale-man').classList.remove('on', 'low');
+    el('entity').classList.remove('on');
     SFX.init();
     SFX.ambience(true);
     st = KN.createRun(seedFromUrl());
@@ -932,6 +1020,10 @@
     SFX.ambience(true);
     st = s;
     rememberHumans();
+    if (st.phase === 'entity' && st.entity) {
+      showEntity();
+      return;
+    }
     if (st.phase === 'pale_man' && st.paleMan) {
       /* 页面离开期间不推进倒计时：按存档里的剩余时间恢复 */
       if (st.paleMan.running) KN.paleManPause(st, st.paleMan.startedAt);
@@ -939,7 +1031,7 @@
       return;
     }
     if (st.phase === 'settle') {
-      renderDawn(st.settle || { night: st.night, sheltered: 0, killed: 0, wrong: 0, gold: 0, food: 0, humans: st.house.humans.length, correctRate: 0, events: [] });
+      renderDawn(st.settle || (st.entity && st.entity.settle) || { night: st.night, sheltered: 0, killed: 0, wrong: 0, gold: 0, food: 0, humans: st.house.humans.length, correctRate: 0, events: [] });
       showScreen('dawn');
     } else {
       beginNight();
@@ -948,6 +1040,7 @@
 
   function nextNight() {
     if (!st) return;
+    el('entity').classList.remove('on');
     const r = KN.nextNight(st);
     if (r && r.paleMan) {
       save();
@@ -1056,6 +1149,11 @@
       if (b) answerPaleMan(b.dataset.pmAnswer);
     });
     el('pm-continue').addEventListener('click', continueFromPaleMan);
+    el('entity-suspects').addEventListener('click', e => {
+      const b = e.target.closest('[data-entity-id]');
+      if (b && !b.disabled) onEntityPick(b.dataset.entityId);
+    });
+    el('entity-continue').addEventListener('click', entityContinue);
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -1078,6 +1176,7 @@
 
     document.addEventListener('keydown', e => {
       if (!st || !el('screen-night').classList.contains('active')) return;
+      if (st.phase === 'entity' || el('entity').classList.contains('on')) return;
       if (e.key === '1') onObserve('face');
       if (e.key === '2') onObserve('hand');
       if (e.key === '3') onObserve('feet');

@@ -21,6 +21,14 @@
       { id: 'silence', label: '沉默，不回答。' }
     ]
   };
+  const ENTITY = D.ENTITY || {
+    minImpostors: 2,
+    maxMistakes: 1,
+    title: '凌晨三点 · 它们坐起来了',
+    intro: '床板同时发出一声轻响。屋里有两个东西坐了起来，脖子转动的角度不像人。',
+    successText: '屋里重新安静下来。',
+    failureText: '你认错了人。真正的伪人从你背后站了起来。'
+  };
 
   /* ------------------------------------------------------------------ 随机 */
   function rnd(st) {
@@ -55,10 +63,22 @@
     if (st.facilities.workshop === undefined) st.facilities.workshop = false;
     if (!st.house) st.house = { humans: [], impostors: 0, killed: 0 };
     if (!Array.isArray(st.house.humans)) st.house.humans = [];
+    ensureImpostors(st);
     if (!Array.isArray(st.recruits)) st.recruits = makeRecruitOffer(st);
     st.house.humans.forEach(h => normalizeHuman(st, h));
     ensureDefense(st);
     return st.house.humans;
+  }
+
+  /* M3：记录已进屋的隐藏伪人；旧测试/旧存档只有数字时继续走原逻辑。 */
+  function ensureImpostors(st) {
+    if (!st.house) st.house = { humans: [], impostors: 0, killed: 0 };
+    if (!Array.isArray(st.house.impostorList)) st.house.impostorList = [];
+    if (!Array.isArray(st.house.incidents)) st.house.incidents = [];
+    if (typeof st.house.impostors !== 'number') st.house.impostors = st.house.impostorList.length;
+    if (st.house.impostorList.length > st.house.impostors) st.house.impostors = st.house.impostorList.length;
+    if (typeof st.nextImpostorId !== 'number') st.nextImpostorId = st.house.impostorList.length + 1;
+    return st.house.impostorList;
   }
 
   /* -------------------------------------------------------------- 防御状态 */
@@ -203,9 +223,9 @@
           id: 'h1', name: '室友·小周', tag: '本屋住户', loyalty: 100,
           assignment: 'idle', level: 1, profession: '住户', trait: '熟悉屋况', specialty: ''
         }],
-        impostors: 0, killed: 0
+        impostors: 0, killed: 0, impostorList: [], incidents: []
       },
-      nextHumanId: 1,
+      nextHumanId: 1, nextImpostorId: 1,
       recruits: makeRecruitOffer({ seed: s }),
       canonRejected: [],
       canonDead: [],
@@ -221,8 +241,10 @@
       memorial: [],
       nightCfg: null, broadcast: null, killBoard: null,
       paleMan: null,
+      entity: null,
       visitors: [], vi: 0,
       nightSheltered: 0, nightKilled: 0, nightWrong: 0,
+      nightLoss: 0,
       result: null, settle: null, over: null,
       recap: [], log: []
     };
@@ -467,6 +489,8 @@
     st.nightSheltered = 0;
     st.nightKilled = 0;
     st.nightWrong = 0;
+    st.nightLoss = 0;
+    st.entity = null;
     st.recap = [];
     st.alert = 3;
     st.ammo = D.ECONOMY.ammo.shotgunPerNight;
@@ -648,6 +672,7 @@
         st.nightKilled += 1;
         st.stats.correct += 1;
         res.text = v.shootText || D.TEXT.shootImpostor;
+        res.blood = 'black';
         res.delta = { gold: killReward, rep: +5 };
         const loot = pick(st, ['子弹 ×2', '木板 ×3', '零件 ×1']);
         res.loot = loot;
@@ -662,6 +687,7 @@
         st.stats.misjudge += 1;
         st.memorial.push({ name: v.name, night: st.night });
         res.text = v.shootText || D.TEXT.shootHuman;
+        res.blood = 'red';
         res.delta = { gold: -lost, rep: -30 };
         res.grim = true;
         if (v.threat) res.humanThreat = true;
@@ -669,9 +695,24 @@
       }
     } else if (action === 'open') {
       if (v.isImpostor) {
+        const list = ensureImpostors(st);
+        const recordId = 'i' + (st.nextImpostorId || list.length + 1);
+        st.nextImpostorId = (st.nextImpostorId || list.length + 1) + 1;
+        list.push({
+          id: recordId,
+          name: v.name,
+          tag: v.tag && v.tag.name ? v.tag.name : '访客',
+          canon: v.canon || null,
+          night: st.night,
+          features: (v.features || []).slice(),
+          seen: (v.seen || []).slice(),
+          traits: (v.features || []).filter(id => F[id] && F[id].weight > 0).map(id => F[id].name),
+          killed: false
+        });
         st.house.impostors += 1;
         st.stats.misjudge += 1;
         res.text = v.openText || D.TEXT.openImpostor;
+        res.recordId = recordId;
         res.delta = { rep: 0 };
         track(st, 'decision', { action, truth: 'impostor', correct: false });
       } else {
@@ -946,8 +987,119 @@
   }
 
   /* -------------------------------------------------------------- 夜半事件 */
+  /* ------------------------------------------------------- M3 屋内伪人清查 */
+  function clearHouseImpostors(st) {
+    ensureImpostors(st).forEach(r => { if (!r.resolved) r.resolved = true; });
+    st.house.impostorList = [];
+    st.house.impostors = 0;
+  }
+
+  function entityHint(rec) {
+    if (rec.seen && rec.seen.length) return '你记得：' + rec.seen.slice(0, 2).join('；');
+    if (rec.traits && rec.traits.length) return '它身上带着：' + rec.traits.slice(0, 2).join('、');
+    return '你没能看清它的脸。';
+  }
+
+  function makeEntityState(st, records) {
+    ensureHumans(st);
+    const suspects = [];
+    st.house.humans.forEach(h => {
+      suspects.push({
+        id: 'human:' + h.id, kind: 'human', refId: h.id,
+        name: h.name, tag: h.tag || '住客',
+        hint: '呼吸平稳，手心还是热的。', resolved: false, outcome: null
+      });
+    });
+    records.forEach(r => {
+      suspects.push({
+        id: 'imp:' + r.id, kind: 'impostor', refId: r.id,
+        name: r.name, tag: r.tag || '住客', hint: entityHint(r),
+        resolved: false, outcome: null
+      });
+    });
+    for (let i = suspects.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd(st) * (i + 1));
+      const t = suspects[i]; suspects[i] = suspects[j]; suspects[j] = t;
+    }
+    return {
+      active: true, resolved: false, success: false,
+      title: ENTITY.title || '凌晨三点', intro: ENTITY.intro || '',
+      suspects, mistakes: 0, maxMistakes: ENTITY.maxMistakes || 1,
+      killed: 0, events: [], resultText: '', result: null
+    };
+  }
+
+  function finishEntity(st, success) {
+    const ent = st.entity;
+    if (!ent) return null;
+    ent.resolved = true;
+    ent.success = !!success;
+    ent.resultText = success ? (ENTITY.successText || '屋里重新安静下来。') : (ENTITY.failureText || '你认错了人。');
+    if (!success) st.over = { type: 'entity', text: ent.resultText };
+    ent.events.push({ type: 'entity', text: ent.resultText });
+    const settle = completeNight(st, ent.events.slice());
+    ent.settle = settle;
+    st.entity = ent;
+    st.phase = st.over ? 'over' : 'settle';
+    return ent;
+  }
+
+  function entityInspect(st, suspectId) {
+    const ent = st && st.entity;
+    if (!ent || st.phase !== 'entity') return { ok: false, reason: '现在没有需要清查的人' };
+    const s = ent.suspects.find(x => x.id === suspectId);
+    if (!s) return { ok: false, reason: '找不到这个人' };
+    if (s.resolved) return { ok: false, reason: '这个人已经查过了' };
+
+    if (s.kind === 'impostor') {
+      const list = ensureImpostors(st);
+      const rec = list.find(r => r.id === s.refId);
+      if (rec) rec.killed = true;
+      st.house.impostorList = list.filter(r => r !== rec);
+      st.house.impostors = Math.max(0, (st.house.impostors || 0) - 1);
+      if (!st.house.impostorList.length) st.house.impostors = 0;
+      s.resolved = true; s.outcome = 'black';
+      ent.killed += 1;
+      st.stats.entityKills = (st.stats.entityKills || 0) + 1;
+      const text = `你一把掀开被子。${s.name}坐起来的姿势不对，关节发出干响。枪响之后，黑色的血慢慢渗进床单。`;
+      ent.events.push({ type: 'entity', text });
+      const res = { ok: true, correct: true, blood: 'black', suspect: s, text };
+      if (!st.house.impostorList.length) {
+        const done = finishEntity(st, true);
+        res.done = true;
+        res.settle = done.settle;
+        res.text += '\n' + done.resultText;
+      }
+      ent.result = res;
+      track(st, 'entity_check', { suspect: s.name, truth: 'impostor', correct: true });
+      return res;
+    }
+
+    const h = st.house.humans.find(x => x.id === s.refId);
+    if (h) st.house.humans = st.house.humans.filter(x => x !== h);
+    s.resolved = true; s.outcome = 'red';
+    ent.mistakes += 1;
+    st.stats.wrongKills += 1;
+    st.stats.misjudge += 1;
+    st.nightWrong += 1;
+    const text = `你抓住${s.name}的胳膊。对方挣扎着喊你的名字，温热的、鲜红的血顺着你的手往下滴。`;
+    ent.events.push({ type: 'entity', text });
+    const res = { ok: true, correct: false, blood: 'red', suspect: s, text };
+    if (ent.mistakes >= ent.maxMistakes) {
+      const done = finishEntity(st, false);
+      res.done = true;
+      res.settle = done.settle;
+      res.over = st.over;
+      res.text += '\n' + done.resultText;
+    }
+    ent.result = res;
+    track(st, 'entity_check', { suspect: s.name, truth: 'human', correct: false });
+    return res;
+  }
+
   function midnight(st) {
     const ev = [];
+    ensureImpostors(st);
     const humans = st.house.humans.length;
     const imps = st.house.impostors;
 
@@ -977,6 +1129,15 @@
       }
     });
 
+    const hiddenImps = st.house.impostorList.filter(r => !r.killed);
+    if (hiddenImps.length >= (ENTITY.minImpostors || 2)) {
+      st.entity = makeEntityState(st, hiddenImps);
+      ev.push({ type: 'entity', text: st.entity.intro });
+      st.entity.events = ev.slice();
+      st.recap.push(...ev);
+      return ev;
+    }
+
     if (imps >= 2) {
       ev.push({ type: 'breach', text: `屋里有两个伪人。凌晨三点，你听见它们同时从床上坐起来。` });
     } else if (imps === 1 && humans >= 1) {
@@ -986,7 +1147,10 @@
       if (chance(st, p)) {
         const victim = pick(st, st.house.humans);
         st.house.humans = st.house.humans.filter(h => h !== victim);
-        ev.push({ type: 'night_kill', text: `夜半，你被一声短促的呜咽吵醒。${victim.name}的床是空的，只有一片湿痕。` });
+        const text = `夜半，你被一声短促的呜咽吵醒。${victim.name}的床是空的，只有一片湿痕。`;
+        ev.push({ type: 'night_kill', text });
+        st.house.incidents.push({ type: 'night_kill', night: st.night, name: victim.name, text });
+        st.nightLoss = (st.nightLoss || 0) + 1;
         st.stats.nightLoss = (st.stats.nightLoss || 0) + 1;
       } else {
         ev.push({ type: 'uneasy', text: `门外的人一夜没走。你听见指甲沿着门缝，缓慢地来回刮。` });
@@ -1015,7 +1179,7 @@
             type: 'battle',
             text: `炮塔开火了。箭矢 −${battle.shots}，削去 ${battle.damage} 点攻势，击退 ${battle.killed} 个伪人。门已经碎了，但屋里还活着。`
           });
-          st.house.impostors = 0;
+          clearHouseImpostors(st);
         } else {
           const tail = battle.turrets > 0
             ? (battle.shots > 0
@@ -1033,7 +1197,7 @@
         }
       } else {
         /* 守住：伪人被赶走 */
-        st.house.impostors = 0;
+        clearHouseImpostors(st);
       }
     }
 
@@ -1135,6 +1299,16 @@
   function finishNight(st) {
     st.phase = 'settle';
     const events = midnight(st);
+    if (st.entity && !st.entity.resolved) {
+      st.phase = 'entity';
+      return { pending: true, night: st.night, entity: st.entity, events };
+    }
+    return completeNight(st, events);
+  }
+
+  function completeNight(st, events) {
+    events = Array.isArray(events) ? events : [];
+    st.phase = 'settle';
     let yields = [];
     let jobFood = 0;
     let jobGold = 0;
@@ -1174,8 +1348,17 @@
       food: -foodCost,
       humans, imps: st.house.impostors,
       foodLeft: st.food,
+      nightLoss: st.nightLoss || 0,
       correctRate,
       battle: st.battle || null,
+      entity: st.entity && st.entity.resolved
+        ? {
+          success: !!st.entity.success,
+          killed: st.entity.killed || 0,
+          mistakes: st.entity.mistakes || 0,
+          resultText: st.entity.resultText || ''
+        }
+        : null,
       events,
       over: st.over,
       killBoard
@@ -1328,6 +1511,7 @@
     createRun, startNight, observe, ask, decide, nextVisitor,
     finishNight, buy, nextNight, midnight, nightConfig, explain, scoreOf,
     assignJob, recruit, produceYields, ensureHumans, ensureDefense,
+    ensureImpostors, entityInspect, completeNight,
     turretLevel, turretTotalAmmo, combatBonus, resolveDefense,
     beginPaleMan, paleManTick, paleManElapse, paleManPause, paleManResume,
     paleManOpen, paleManAnswer, resolvePaleMan, leavePaleMan, paleManActive,

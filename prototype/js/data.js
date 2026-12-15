@@ -689,6 +689,16 @@
     portrait: 'assets/art/pale-man.png'
   };
 
+  /* M3：两名以上已进屋伪人会在凌晨三点实体化，需要短流程清查。 */
+  const ENTITY = {
+    minImpostors: 2,
+    maxMistakes: 1,
+    title: '凌晨三点 · 它们坐起来了',
+    intro: '床板同时发出一声轻响。屋里有两个东西坐了起来，脖子转动的角度不像人。手电光扫过几张脸——你必须在天亮前把混在屋里的伪人揪出来。',
+    successText: '最后一声脆响停下。黑色黏稠的血从床沿淌到地上，屋里重新安静下来。',
+    failureText: '你拽起了一个人。鲜红的血溅在手背上。真正的伪人从你背后站了起来。'
+  };
+
   /* ------------------------------------------------------------------ 文案 */
   const TEXT = {
     rule1: '白天不能出门。',
@@ -709,7 +719,7 @@
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
-    KILL_BOARD, PALE_MAN,
+    KILL_BOARD, PALE_MAN, ENTITY,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, JOBS, RECRUIT_POOL, RECRUIT_RULES, ECONOMY, TURRETS, TEXT
   };

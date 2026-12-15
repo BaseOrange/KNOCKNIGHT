@@ -49,7 +49,20 @@ function play(seed) {
       assert(r.ok, 'decide ok: ' + (r.reason || ''));
       KN.nextVisitor(st);
     }
-    const settle = KN.finishNight(st);
+    let settle = KN.finishNight(st);
+    /* M3：两个以上伪人入屋会先进入凌晨三点清查，模拟玩家把伪人逐个揪出后再结算 */
+    if (settle && settle.pending) {
+      assert(st.phase === 'entity' && st.entity, 'entity pending enters entity phase');
+      let eg = 0;
+      while (st.phase === 'entity' && eg++ < 20) {
+        const target = st.entity.suspects.find(s => !s.resolved && s.kind === 'impostor');
+        assert(!!target, 'entity has an unresolved impostor');
+        if (!target) break;
+        const er = KN.entityInspect(st, target.id);
+        assert(er.ok && er.correct, 'entity clear impostor ok');
+      }
+      settle = st.settle || (st.entity && st.entity.settle);
+    }
     assert(settle && typeof settle.gold === 'number', 'settle shape');
     assert(st.gold > -1000 && st.gold < 100000, 'gold sane ' + st.gold);
     assert(st.reputation >= 0 && st.reputation <= 100, 'rep clamp ' + st.reputation);
