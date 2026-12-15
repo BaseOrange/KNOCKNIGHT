@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#08090B" />
 <title>KNOCKNIGHT · 敲门夜</title>
-<link rel="stylesheet" href="css/style.css?v=4" />
+<link rel="stylesheet" href="css/style.css?v=5" />
 </head>
 <body>
 <div id="app">
@@ -89,9 +89,9 @@
           <section class="panel residents-panel">
             <div class="panel-head">
               <span>屋里的人</span>
-              <small id="resident-count">1 人</small>
+              <small id="resident-count" data-resident-count>1 人</small>
             </div>
-            <div id="resident-list" class="resident-list"></div>
+            <div id="resident-list" class="resident-list" data-resident-list></div>
           </section>
         </aside>
 
@@ -193,6 +193,13 @@
             </div>
           </div>
           <div id="dawn-lines" class="dawn-lines panel"></div>
+          <section class="panel residents-panel dawn-residents">
+            <div class="panel-head">
+              <span>屋里的人</span>
+              <small id="dawn-resident-count" data-resident-count>1 人</small>
+            </div>
+            <div id="resident-list-dawn" class="resident-list" data-resident-list></div>
+          </section>
         </div>
 
         <section class="dawn-col dawn-mid panel">
@@ -249,10 +256,15 @@
         <button class="rm-close" id="rm-close" aria-label="关闭">×</button>
         <div class="rm-art" id="rm-art"></div>
         <div class="rm-body">
-          <p class="panel-kicker">原著同伴</p>
+          <p class="panel-kicker" id="rm-kicker">原著同伴</p>
           <h3 id="rm-name">—</h3>
           <p class="rm-role" id="rm-role">—</p>
           <p class="rm-bio" id="rm-bio">—</p>
+          <div class="rm-job">
+            <div class="rm-job-head"><b>岗位安排</b><small id="rm-job-state">当前：待命</small></div>
+            <div class="rm-job-buttons" id="rm-job-buttons"></div>
+            <p class="rm-job-hint" id="rm-job-hint">天亮时结算岗位产出。</p>
+          </div>
           <p class="rm-quote" id="rm-quote">—</p>
         </div>
       </div>
@@ -307,10 +319,10 @@
   </div>
 </div>
 
-<script src="js/data.js?v=4"></script>
-<script src="js/core.js?v=4"></script>
-<script src="js/art.js?v=4"></script>
-<script src="js/sfx.js?v=4"></script>
-<script src="js/app.js?v=4"></script>
+<script src="js/data.js?v=5"></script>
+<script src="js/core.js?v=5"></script>
+<script src="js/art.js?v=5"></script>
+<script src="js/sfx.js?v=5"></script>
+<script src="js/app.js?v=5"></script>
 </body>
 </html>

@@ -34,6 +34,44 @@
   const randInt = (st, a, b) => a + Math.floor(rnd(st) * (b - a + 1));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+  /* -------------------------------------------------------------- 幸存者 */
+  function nextHumanId(st) {
+    st.nextHumanId = (st.nextHumanId || 1) + 1;
+    return 'h' + st.nextHumanId;
+  }
+
+  function normalizeHuman(st, h) {
+    if (!h.id) h.id = nextHumanId(st);
+    if (!h.assignment) h.assignment = 'idle';
+    if (h.level == null) h.level = 1;
+    if (h.profession == null) h.profession = h.survivorType || (h.canon ? '原著同伴' : '住户');
+    if (h.trait == null) h.trait = h.canon ? '原著同伴' : '普通人';
+    if (h.specialty === undefined) h.specialty = h.job === 'doctor' ? 'clinic' : '';
+    return h;
+  }
+
+  function ensureHumans(st) {
+    if (!st.facilities) st.facilities = {};
+    if (st.facilities.workshop === undefined) st.facilities.workshop = false;
+    if (!st.house) st.house = { humans: [], impostors: 0, killed: 0 };
+    if (!Array.isArray(st.house.humans)) st.house.humans = [];
+    if (!Array.isArray(st.recruits)) st.recruits = makeRecruitOffer(st);
+    st.house.humans.forEach(h => normalizeHuman(st, h));
+    return st.house.humans;
+  }
+
+  function makeRecruitOffer(st) {
+    const pool = (D.RECRUIT_POOL || []).slice();
+    const count = Math.min((D.RECRUIT_RULES && D.RECRUIT_RULES.offerCount) || 3, pool.length);
+    const out = [];
+    if (!pool.length) return out;
+    const start = ((st.seed || 1) >>> 0) % pool.length;
+    for (let i = 0; i < count; i++) {
+      out.push(Object.assign({}, pool[(start + i) % pool.length], { recruited: false }));
+    }
+    return out;
+  }
+
   /* -------------------------------------------------------------- 夜配置 */
   function nightConfig(night) {
     const fixed = D.NIGHTS.find(n => n.night === night);
@@ -59,15 +97,23 @@
       gold: D.ECONOMY.start.gold,
       food: D.ECONOMY.start.food,
       reputation: D.ECONOMY.start.reputation,
-      house: { humans: [{ name: '室友·小周', tag: '本屋住户', loyalty: 100 }], impostors: 0, killed: 0 },
+      house: {
+        humans: [{
+          id: 'h1', name: '室友·小周', tag: '本屋住户', loyalty: 100,
+          assignment: 'idle', level: 1, profession: '住户', trait: '熟悉屋况', specialty: ''
+        }],
+        impostors: 0, killed: 0
+      },
+      nextHumanId: 1,
+      recruits: makeRecruitOffer({ seed: s }),
       canonRejected: [],
       canonDead: [],
       door: { level: 1, hp: 10, max: 10 },
       beds: { level: 1, capacity: 4 },
-      facilities: { kitchen: false, lighting: false, radio: false, clinic: false },
+      facilities: { kitchen: false, workshop: false, lighting: false, radio: false, clinic: false },
       ammo: D.ECONOMY.ammo.shotgunPerNight,
       alert: 3,
-      stats: { sheltered: 0, kills: 0, wrongKills: 0, decisions: 0, correct: 0, nightsSurvived: 0, rejected: 0, misjudge: 0 },
+      stats: { sheltered: 0, kills: 0, wrongKills: 0, decisions: 0, correct: 0, nightsSurvived: 0, rejected: 0, misjudge: 0, recruits: 0 },
       memorial: [],
       nightCfg: null, broadcast: null, killBoard: null,
       paleMan: null,
@@ -527,11 +573,11 @@
           ? v.pair.members
           : [v];
         entrants.forEach(p => {
-          st.house.humans.push({
+          st.house.humans.push(normalizeHuman(st, {
             name: p.name, tag: p.tag || v.tag.name, loyalty: 100,
             canon: v.canon || null, role: p.role || v.role || '', bio: p.bio || v.bio || '', quote: p.quote || v.quote || '',
             job: v.job || '', survivorType: v.survivorType || '', threat: !!p.threat
-          });
+          }));
         });
         st.nightSheltered += entrants.length;
         st.stats.sheltered += entrants.length;
@@ -828,7 +874,9 @@
     if (imps >= 2) {
       ev.push({ type: 'breach', text: `屋里有两个伪人。凌晨三点，你听见它们同时从床上坐起来。` });
     } else if (imps === 1 && humans >= 1) {
-      const p = st.facilities.clinic ? 0.15 : 0.3;
+      ensureHumans(st);
+      const hasNurse = !!st.facilities.clinic && st.house.humans.some(h => h.assignment === 'clinic');
+      const p = st.facilities.clinic ? (hasNurse ? 0.05 : 0.15) : 0.3;
       if (chance(st, p)) {
         const victim = pick(st, st.house.humans);
         st.house.humans = st.house.humans.filter(h => h !== victim);
@@ -872,9 +920,97 @@
     };
   }
 
+  /* ------------------------------------------------------------ 幸存者岗位 */
+  function jobById(id) {
+    return (D.JOBS || []).find(j => j.id === id);
+  }
+
+  function assignJob(st, humanId, jobId) {
+    if (st.phase !== 'settle') return { ok: false, reason: '天亮后才能安排岗位' };
+    ensureHumans(st);
+    const h = st.house.humans.find(x => x.id === humanId);
+    if (!h) return { ok: false, reason: '找不到这名住户' };
+    const job = jobById(jobId);
+    if (!job) return { ok: false, reason: '没有这个岗位' };
+    if (job.facility && !st.facilities[job.facility]) {
+      const fac = (D.FACILITIES || []).find(f => f.id === job.facility);
+      return { ok: false, reason: `需要先建造${fac ? fac.name : '设施'}` };
+    }
+    h.assignment = job.id;
+    track(st, 'assign_job', { human: h.name, job: job.id });
+    return { ok: true, human: h, job, text: `${h.name} 被安排为${job.name}。` };
+  }
+
+  function recruit(st, candidateId) {
+    if (st.phase !== 'settle') return { ok: false, reason: '天亮后才能招募' };
+    ensureHumans(st);
+    const c = (st.recruits || []).find(x => x.id === candidateId);
+    if (!c || c.recruited) return { ok: false, reason: '这个人已经离开了' };
+    if (st.house.humans.length >= st.beds.capacity) return { ok: false, reason: '没有空床位' };
+    if (st.gold < c.cost) return { ok: false, reason: '金币不够' };
+    st.gold -= c.cost;
+    c.recruited = true;
+    const human = normalizeHuman(st, {
+      name: c.name, tag: '投奔者', loyalty: c.loyalty, profession: c.profession,
+      specialty: c.specialty, level: c.level, trait: c.trait, assignment: 'idle',
+      survivorType: c.profession
+    });
+    st.house.humans.push(human);
+    st.stats.recruits = (st.stats.recruits || 0) + 1;
+    track(st, 'recruit', { name: c.name, cost: c.cost, profession: c.profession });
+    return { ok: true, name: c.name, human, cost: c.cost };
+  }
+
+  /* 按当前岗位结算产出；返回可显示的结果条目。门在夜半被撞坏时不再产出。 */
+  function produceYields(st) {
+    ensureHumans(st);
+    const counts = {};
+    st.house.humans.forEach(h => {
+      if (h.assignment && h.assignment !== 'idle') counts[h.assignment] = (counts[h.assignment] || 0) + 1;
+    });
+    const yields = [];
+    const jobName = id => (jobById(id) || {}).name || id;
+
+    if (counts.guard) {
+      const amount = 2 * counts.guard;
+      const before = st.door.hp;
+      st.door.hp = Math.min(st.door.max, st.door.hp + amount);
+      const actual = Math.round(st.door.hp - before);
+      yields.push({
+        id: 'guard', name: jobName('guard'), kind: 'door', amount: actual, requested: amount,
+        text: actual > 0 ? `守夜人检查了门轴，门耐久 +${actual}。` : '守夜人检查了门轴，门已经完好。'
+      });
+    }
+    if (counts.kitchen) {
+      const amount = 2 * counts.kitchen;
+      st.food += amount;
+      yields.push({ id: 'kitchen', name: jobName('kitchen'), kind: 'food', amount, text: `帮厨端出热食，食物 +${amount}。` });
+    }
+    if (counts.clinic) {
+      const amount = counts.clinic;
+      st.reputation = clamp(st.reputation + amount, 0, 100);
+      yields.push({ id: 'clinic', name: jobName('clinic'), kind: 'rep', amount, text: `护理给伤员换了药，声望 +${amount}。` });
+    }
+    if (counts.craft) {
+      const amount = 2 * counts.craft;
+      st.gold += amount;
+      yields.push({ id: 'craft', name: jobName('craft'), kind: 'gold', amount, text: `工匠敲敲打打，金币 +${amount}。` });
+    }
+    return yields;
+  }
+
   function finishNight(st) {
     st.phase = 'settle';
     const events = midnight(st);
+    let yields = [];
+    let jobFood = 0;
+    let jobGold = 0;
+    if (!st.over) {
+      yields = produceYields(st);
+      jobFood = yields.filter(y => y.kind === 'food').reduce((n, y) => n + y.amount, 0);
+      jobGold = yields.filter(y => y.kind === 'gold').reduce((n, y) => n + y.amount, 0);
+      yields.forEach(y => events.push({ type: y.kind === 'door' ? 'door' : 'uneasy', id: y.id, text: y.text }));
+    }
 
     const humans = st.house.humans.length;
     let foodCost = humans * D.ECONOMY.costs.foodPerPerson;
@@ -897,8 +1033,11 @@
       sheltered: st.nightSheltered,
       killed: st.nightKilled,
       wrong: st.nightWrong,
-      gold: shelterGold + killGold + survive,
+      gold: shelterGold + killGold + survive + jobGold,
       killGold,
+      jobGold,
+      jobFood,
+      yields,
       food: -foodCost,
       humans, imps: st.house.impostors,
       foodLeft: st.food,
@@ -1009,6 +1148,7 @@
   return {
     createRun, startNight, observe, ask, decide, nextVisitor,
     finishNight, buy, nextNight, midnight, nightConfig, explain, scoreOf,
+    assignJob, recruit, produceYields, ensureHumans,
     beginPaleMan, paleManTick, paleManElapse, paleManPause, paleManResume,
     paleManOpen, paleManAnswer, resolvePaleMan, leavePaleMan, paleManActive,
     current, track, D

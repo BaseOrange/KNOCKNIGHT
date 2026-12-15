@@ -114,38 +114,99 @@
   }
 
   /* --------------------------------------------------------- 屋里的人 */
+  function jobNameOf(id) {
+    const j = (D.JOBS || []).find(x => x.id === id);
+    return j && j.id !== 'idle' ? j.name : '';
+  }
+
+  function rememberHumans() {
+    if (KN.ensureHumans) KN.ensureHumans(st);
+  }
+
   function renderResidents() {
-    const list = el('resident-list');
-    if (!list || !st) return;
+    const lists = qsa('[data-resident-list]');
+    if (!lists.length || !st) return;
+    rememberHumans();
     const humans = st.house.humans || [];
-    el('resident-count').textContent = humans.length + ' 人';
-    list.innerHTML = humans.map(h => {
+    qsa('[data-resident-count]').forEach(c => { c.textContent = humans.length + ' 人'; });
+    const html = humans.map(h => {
       const canon = h.canon ? D.CANON.find(c => c.id === h.canon) : null;
+      const job = jobNameOf(h.assignment);
+      const jobText = job ? ' · ' + job : '';
       if (canon) {
         const role = h.survivorType ? h.survivorType + ' · ' + canon.role : canon.role;
         const artId = canon.art || canon.id;
-        return `<button class="resident canon" data-canon="${canon.id}" title="查看档案">
+        return `<button class="resident canon" data-human="${h.id}" data-canon="${canon.id}" title="查看档案与岗位">
           <span class="res-thumb">${Art.npcPortrait(artId)}<img src="assets/art/npc/canon-${artId}.png" alt="" onerror="this.style.display='none'"></span>
-          <span class="res-info"><b>${h.name}</b><small>${role}</small></span>
+          <span class="res-info"><b>${h.name}</b><small>${role}${jobText}</small></span>
         </button>`;
       }
-      return `<div class="resident">
+      return `<button class="resident" data-human="${h.id}" title="查看档案与岗位">
         <span class="res-dot"></span>
-        <span class="res-info"><b>${h.name}</b><small>${h.survivorType || h.tag || '屋内住户'}</small></span>
-      </div>`;
+        <span class="res-info"><b>${h.name}</b><small>${h.profession || h.survivorType || h.tag || '屋内住户'}${jobText}</small></span>
+      </button>`;
     }).join('');
+    lists.forEach(list => { list.innerHTML = html; });
   }
 
-  function openResidentModal(canonId) {
-    const c = D.CANON.find(x => x.id === canonId);
-    if (!c) return;
-    const artId = c.art || c.id;
-    el('rm-art').innerHTML = Art.npcPortrait(artId) + `<img src="assets/art/npc/canon-${artId}.png" alt="${c.name}" onerror="this.style.display='none'">`;
-    el('rm-name').textContent = c.name;
-    el('rm-role').textContent = c.role;
-    el('rm-bio').textContent = c.bio;
-    el('rm-quote').textContent = '「' + c.quote + '」';
+  function openResidentModal(humanId) {
+    if (!st) return;
+    rememberHumans();
+    const h = st.house.humans.find(x => x.id === humanId) ||
+      st.house.humans.find(x => x.canon === humanId);
+    if (!h) return;
+    const c = h.canon ? D.CANON.find(x => x.id === h.canon) : null;
+    if (c) {
+      const artId = c.art || c.id;
+      el('rm-art').innerHTML = Art.npcPortrait(artId) + `<img src="assets/art/npc/canon-${artId}.png" alt="${h.name}" onerror="this.style.display='none'">`;
+    } else {
+      el('rm-art').innerHTML = `<div class="rm-generic"><span>${(h.name || '?').slice(0, 1)}</span></div>`;
+    }
+    el('rm-kicker').textContent = c ? '原著同伴' : (h.tag === '投奔者' ? '投奔者' : '屋内住户');
+    el('rm-name').textContent = h.name;
+    el('rm-role').textContent = c
+      ? (h.survivorType ? h.survivorType + ' · ' + c.role : c.role)
+      : `${h.profession || '住户'} · Lv.${h.level || 1} · 忠诚 ${h.loyalty == null ? 100 : h.loyalty}`;
+    el('rm-bio').textContent = c
+      ? (h.bio || c.bio)
+      : `${h.trait || '普通人'}。${h.tag === '投奔者' ? '天亮时投奔到这里，愿意用工作换一张床位。' : '原本就住在这间屋里。'}`;
+    el('rm-quote').textContent = c
+      ? '「' + (h.quote || c.quote) + '」'
+      : '「先让我干活吧。」';
+    renderJobMenu(h);
     el('resident-modal').classList.add('on');
+  }
+
+  function renderJobMenu(h) {
+    const wrap = el('rm-job-buttons');
+    if (!wrap) return;
+    const current = jobNameOf(h.assignment) || '待命';
+    el('rm-job-state').textContent = '当前：' + current;
+    const canAssign = st.phase === 'settle';
+    wrap.innerHTML = (D.JOBS || []).map(j => {
+      const locked = !!j.facility && !st.facilities[j.facility];
+      const active = (h.assignment || 'idle') === j.id;
+      const fac = j.facility ? (D.FACILITIES || []).find(f => f.id === j.facility) : null;
+      const tip = locked ? `需要${fac ? fac.name : '设施'}` : j.desc;
+      return `<button class="rm-job-btn ${active ? 'active' : ''}" data-assign="${h.id}" data-job="${j.id}"
+        ${(!canAssign || locked) ? 'disabled' : ''} title="${tip}">
+        <b>${j.name}</b><small>${locked ? '未解锁：' + (fac ? fac.name : '设施') : j.desc}</small>
+      </button>`;
+    }).join('');
+    el('rm-job-hint').textContent = canAssign
+      ? '天亮时结算岗位产出。每人只能担任一个岗位。'
+      : '岗位只能在白天结算时安排。';
+  }
+
+  function onAssign(humanId, jobId) {
+    const r = KN.assignJob(st, humanId, jobId);
+    if (!r.ok) { toast(r.reason); return; }
+    toast(r.text);
+    SFX.play('click', 560);
+    renderHUD();
+    renderShop();
+    renderJobMenu(r.human);
+    save();
   }
 
   function closeResidentModal() {
@@ -403,6 +464,9 @@
       ['屋内人数', settle.humans + ' 人', 'zero'],
       ['正确率', Math.round(settle.correctRate * 100) + '%', 'zero']
     ];
+    if (settle.yields && settle.yields.length) {
+      rows.push(['岗位产出', settle.yields.map(y => y.name + ' +' + y.amount).join(' · '), 'pos']);
+    }
     el('dawn-lines').innerHTML = rows.map(([k, v, cls]) =>
       `<div class="dawn-line"><span>${k}</span><b class="${cls}">${v}</b></div>`).join('');
 
@@ -451,6 +515,7 @@
     }).join('');
     el('dawn-recap').innerHTML = '<h4>今晚你面对的是谁</h4>' + recap;
 
+    renderResidents();
     renderShop();
     el('next-night-no').textContent = st.night + 1;
     el('btn-next-night').textContent = '进入第 ' + (st.night + 1) + ' 夜';
@@ -610,8 +675,22 @@
 
   /* ------------------------------------------------------------- 商店 */
   function renderShop() {
+    rememberHumans();
     el('shop-gold').textContent = st.gold;
     const items = [];
+
+    if (st.recruits && st.recruits.length) {
+      items.push({ id: '__recruit_head', kind: 'head', name: '投奔者', desc: `${st.house.humans.length}/${st.beds.capacity} 床位` });
+      st.recruits.forEach(c => {
+        const noBed = st.house.humans.length >= st.beds.capacity;
+        const key = D.JOBS.find(j => j.id === c.specialty);
+        items.push({
+          id: 'recruit_' + c.id, kind: 'recruit', recruit: c, name: c.name,
+          desc: `${c.profession} · Lv.${c.level} · 特质：${c.trait} · 忠诚 ${c.loyalty}${key ? ' · 擅长：' + key.name : ''}`,
+          cost: c.cost, owned: c.recruited, locked: !c.recruited && noBed
+        });
+      });
+    }
 
     const nd = D.DOORS.find(d => d.level === st.door.level + 1);
     if (nd) {
@@ -648,12 +727,19 @@
     });
 
     el('shop-list').innerHTML = items.map(it => {
+      if (it.kind === 'head') {
+        return `<div class="shop-section"><span>${it.name}</span><small>${it.desc}</small></div>`;
+      }
       const poor = st.gold < it.cost;
       const costText = it.owned ? '已有'
         : it.locked ? '未解锁'
         : poor ? `${it.cost} 金 · 差 ${it.cost - st.gold}` : `${it.cost} 金`;
-      return `<div class="shop-item ${it.owned ? 'owned' : ''} ${it.locked ? 'locked' : ''} ${poor && !it.owned && !it.locked ? 'poor' : ''}"
-        ${it.owned || it.locked ? '' : `data-buy="${it.id}"`}>
+      const kind = it.kind === 'recruit' ? 'recruit' : '';
+      const attr = it.kind === 'recruit'
+        ? `data-recruit="${it.recruit.id}"`
+        : `data-buy="${it.id}"`;
+      return `<div class="shop-item ${kind} ${it.owned ? 'owned' : ''} ${it.locked ? 'locked' : ''} ${poor && !it.owned && !it.locked ? 'poor' : ''}"
+        ${it.owned || it.locked ? '' : attr}>
         <div class="si-main">
           <div class="si-name">${it.name}</div>
           <div class="si-desc">${it.desc}</div>
@@ -674,6 +760,7 @@
       }
     }
     if (st.food <= st.house.humans.length * 2) hints.push('食物最多撑两天。');
+    if (st.house.humans.length >= st.beds.capacity) hints.push('床位已满，先升级床铺。');
     if (st.reputation < 30) hints.push('你的名声臭了，来敲门的人会变少——来的也不是人。');
     el('shop-hint').textContent = hints.join(' ');
   }
@@ -684,6 +771,17 @@
     toast('已获得：' + r.name);
     SFX.play('click', 640);
     renderHUD();
+    renderShop();
+    save();
+  }
+
+  function onRecruit(id) {
+    const r = KN.recruit(st, id);
+    if (!r.ok) { toast(r.reason); return; }
+    toast(`${r.name} 加入了屋子。`);
+    SFX.play('click', 720);
+    renderHUD();
+    renderResidents();
     renderShop();
     save();
   }
@@ -780,6 +878,7 @@
     SFX.init();
     SFX.ambience(true);
     st = s;
+    rememberHumans();
     if (st.phase === 'pale_man' && st.paleMan) {
       /* 页面离开期间不推进倒计时：按存档里的剩余时间恢复 */
       if (st.paleMan.running) KN.paleManPause(st, st.paleMan.startedAt);
@@ -878,12 +977,20 @@
 
     el('shop-list').addEventListener('click', e => {
       const item = e.target.closest('[data-buy]');
-      if (item) onBuy(item.dataset.buy);
+      if (item) { onBuy(item.dataset.buy); return; }
+      const rec = e.target.closest('[data-recruit]');
+      if (rec) onRecruit(rec.dataset.recruit);
     });
 
-    el('resident-list').addEventListener('click', e => {
-      const b = e.target.closest('[data-canon]');
-      if (b) openResidentModal(b.dataset.canon);
+    qsa('[data-resident-list]').forEach(list => {
+      list.addEventListener('click', e => {
+        const b = e.target.closest('[data-human]') || e.target.closest('[data-canon]');
+        if (b) openResidentModal(b.dataset.human || b.dataset.canon);
+      });
+    });
+    el('rm-job-buttons').addEventListener('click', e => {
+      const b = e.target.closest('[data-assign]');
+      if (b && !b.disabled) onAssign(b.dataset.assign, b.dataset.job);
     });
     el('rm-close').addEventListener('click', closeResidentModal);
     el('resident-modal').addEventListener('click', e => {
