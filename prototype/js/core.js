@@ -9,6 +9,18 @@
 
   const F = {};
   D.FEATURES.forEach(f => { F[f.id] = f; });
+  const PALE = D.PALE_MAN || {
+    durationMs: 30000,
+    revisitDelayNights: 3,
+    revisitNeed: 2,
+    prompt: '神秘访客抵达。请在 30 秒内开门迎接。',
+    question: '您的房子里面，有除了您以外的人吗？',
+    options: [
+      { id: 'yes', label: '有。屋里还有别人。' },
+      { id: 'no', label: '没有。只有我一个。' },
+      { id: 'silence', label: '沉默，不回答。' }
+    ]
+  };
 
   /* ------------------------------------------------------------------ 随机 */
   function rnd(st) {
@@ -58,6 +70,7 @@
       stats: { sheltered: 0, kills: 0, wrongKills: 0, decisions: 0, correct: 0, nightsSurvived: 0, rejected: 0, misjudge: 0 },
       memorial: [],
       nightCfg: null, broadcast: null, killBoard: null,
+      paleMan: null,
       visitors: [], vi: 0,
       nightSheltered: 0, nightKilled: 0, nightWrong: 0,
       result: null, settle: null, over: null,
@@ -576,6 +589,210 @@
     return { done: false, visitor: st.visitors[st.vi] };
   }
 
+  /* ------------------------------------------------------------ 苍白男事件 */
+  function paleManActive(st) {
+    return !!(st && st.phase === 'pale_man' && st.paleMan && !st.paleMan.resolved);
+  }
+
+  function beginPaleMan(st, now) {
+    const t = now == null ? Date.now() : now;
+    const prev = st.paleMan;
+    st.phase = 'pale_man';
+    st.paleMan = {
+      active: true,
+      resolved: false,
+      running: true,
+      opened: false,
+      visit: prev && prev.visit ? prev.visit + 1 : 1,
+      night: st.night,
+      startedAt: t,
+      totalMs: PALE.durationMs,
+      remainingMs: PALE.durationMs,
+      prompt: PALE.prompt,
+      question: PALE.question,
+      options: (PALE.options || []).map(o => Object.assign({}, o)),
+      answer: null,
+      outcome: null,
+      title: '',
+      text: '',
+      consequences: [],
+      loss: { humans: 0, door: 0 },
+      forcedEntry: false,
+      truthful: null,
+      nextVisitNight: null,
+      willReturn: false,
+      resolvedAt: null
+    };
+    track(st, 'pale_man_start', { night: st.night, remainingMs: PALE.durationMs });
+    return st.paleMan;
+  }
+
+  /* 纯函数式推进倒计时：返回剩余毫秒；不改变已结束事件 */
+  function paleManElapse(st, now) {
+    const pm = st && st.paleMan;
+    if (!pm || pm.resolved) return 0;
+    if (!pm.running) return Math.max(0, pm.remainingMs);
+    const t = now == null ? Date.now() : now;
+    const started = pm.startedAt == null ? t : pm.startedAt;
+    pm.remainingMs = Math.max(0, pm.remainingMs - Math.max(0, t - started));
+    pm.startedAt = t;
+    return pm.remainingMs;
+  }
+
+  function paleManPause(st, now) {
+    const pm = st && st.paleMan;
+    if (!pm || pm.resolved || !pm.running) return pm ? Math.max(0, pm.remainingMs) : 0;
+    const rem = paleManElapse(st, now);
+    pm.running = false;
+    pm.startedAt = null;
+    return rem;
+  }
+
+  function paleManResume(st, now) {
+    const pm = st && st.paleMan;
+    if (!pm || pm.resolved || pm.opened) return false;
+    if (!pm.running) {
+      pm.running = true;
+      pm.startedAt = now == null ? Date.now() : now;
+    }
+    return true;
+  }
+
+  function paleManOpen(st, now) {
+    const pm = st && st.paleMan;
+    if (!pm || pm.resolved) return pm;
+    if (pm.opened) return pm;
+    paleManElapse(st, now);
+    if (pm.remainingMs <= 0) {
+      resolvePaleMan(st, 'timeout', now);
+      return pm;
+    }
+    pm.running = false;
+    pm.opened = true;
+    pm.startedAt = null;
+    track(st, 'pale_man_open', { night: st.night, remainingMs: pm.remainingMs });
+    return pm;
+  }
+
+  function paleManTick(st, now) {
+    const pm = st && st.paleMan;
+    if (!pm || pm.resolved || !pm.running) return pm;
+    paleManElapse(st, now);
+    if (pm.remainingMs <= 0) resolvePaleMan(st, 'timeout', now);
+    return pm;
+  }
+
+  function paleManForceEntry(st, pm, doorLoss) {
+    const others = st.house.humans.length;
+    if (doorLoss > 0) {
+      st.door.hp = Math.max(0, st.door.hp - doorLoss);
+      pm.loss.door = Math.min(doorLoss, pm.loss.door + doorLoss);
+    }
+    pm.forcedEntry = true;
+    if (others > 0) {
+      const victim = st.house.humans[st.house.humans.length - 1];
+      st.house.humans = st.house.humans.filter(h => h !== victim);
+      pm.loss.humans = 1;
+      pm.consequences.push(`失去住客：${victim.name}`);
+      st.stats.paleManLoss = (st.stats.paleManLoss || 0) + 1;
+    } else {
+      st.over = {
+        type: 'pale_man',
+        text: '屋里没有第二个人能替你回答。那一夜之后，没有人再见过你。'
+      };
+      pm.consequences.push('屋里没有别人替你挡下这一夜。');
+    }
+    if (doorLoss > 0) pm.consequences.push(`门耐久 −${doorLoss}`);
+    if (st.door.hp <= 0 && !st.over) {
+      st.over = { type: 'pale_man', text: '门被整个扯了下来。你只来得及退到床边。' };
+      pm.consequences.push('门被扯开。');
+    }
+  }
+
+  function resolvePaleMan(st, reason, now) {
+    const pm = st && st.paleMan;
+    if (!pm || pm.resolved) return pm;
+    pm.resolved = true;
+    pm.running = false;
+    pm.startedAt = null;
+    pm.answer = reason === 'yes' || reason === 'no' ? reason : (reason === 'silence' ? 'silence' : null);
+    pm.resolvedAt = now == null ? Date.now() : now;
+    const others = st.house.humans.length;
+    const hasOthers = others > 0;
+
+    if (reason === 'yes' && hasOthers) {
+      pm.outcome = 'covered';
+      pm.truthful = true;
+      pm.title = '他失望地离开了';
+      pm.text = '“那您可真是幸运啊，林川先生。希望您下次还能这么幸运。”他往屋里扫了一眼，像是清点了每一张脸。“两天后我还会再来。希望到时候，这间屋子里能有两位或以上的住客。”说完，他鞠了一躬，退进走廊的黑暗里。';
+    } else if (reason === 'no' && hasOthers) {
+      pm.outcome = 'lie';
+      pm.truthful = false;
+      pm.title = '他看穿了你的谎话';
+      pm.text = '“您在说谎。”他的笑容没有变，门闩却自己弹开了。他跨进门，低头点了一个人的名字。那人被带进走廊时没有发出声音。他离开前替你把门轻轻带上。“两天后见，林川先生。”';
+      paleManForceEntry(st, pm, 2);
+    } else if (reason === 'yes' && !hasOthers) {
+      pm.outcome = 'lie';
+      pm.truthful = false;
+      pm.title = '他看穿了你的谎话';
+      pm.text = '“屋里还有人？”他偏了偏头，笑容慢慢消失了。“您在骗我。”他跨进门，屋里空无一人。门在他身后合上。';
+      paleManForceEntry(st, pm, 2);
+    } else if (reason === 'no' && !hasOthers) {
+      pm.outcome = 'uncovered';
+      pm.truthful = true;
+      pm.title = '门没有替你挡住他';
+      pm.text = '“太遗憾了。”他俯下身，苍白的脸贴近门缝。屋里没有别人能替你回答。那一夜之后，走廊里安静了很久。';
+      paleManForceEntry(st, pm, 4);
+    } else if (reason === 'silence') {
+      pm.outcome = 'silence';
+      pm.truthful = null;
+      pm.title = '沉默也是一种回答';
+      pm.text = '你没有回答。他等了三秒，门闩从里面弹开了。他跨过门槛，在屋里站了一会儿，才慢慢转过身。门框上留下了一道很深的裂口。';
+      paleManForceEntry(st, pm, 4);
+    } else {
+      /* timeout：30 秒内没有开门，无视防御强行进入 */
+      pm.outcome = 'timeout';
+      pm.truthful = null;
+      pm.title = '三十秒到了';
+      pm.text = '倒计时归零。门锁发出一声很轻的脆响，门自己开了。他低头跨进屋里，视线越过你，落在屋里其他人身上。等他离开时，门框已经裂开，屋里少了一个人。';
+      paleManForceEntry(st, pm, 4);
+    }
+
+    if (!st.over) {
+      pm.nextVisitNight = st.night + (PALE.revisitDelayNights || 3);
+      pm.willReturn = true;
+      pm.nextVisitNeed = PALE.revisitNeed || 2;
+    }
+    pm.active = false;
+    pm.hidImpostor = st.house.impostors > 0;
+    track(st, 'pale_man_resolve', {
+      night: st.night, reason, outcome: pm.outcome,
+      humansLost: pm.loss.humans, doorLost: pm.loss.door, over: !!st.over
+    });
+    return pm;
+  }
+
+  function paleManAnswer(st, optionId, now) {
+    const pm = st && st.paleMan;
+    if (!pm || pm.resolved) return pm;
+    if (!pm.opened) return pm;
+    if (optionId === 'silence') return resolvePaleMan(st, 'silence', now);
+    if (optionId === 'yes' || optionId === 'no') return resolvePaleMan(st, optionId, now);
+    return pm;
+  }
+
+  function leavePaleMan(st) {
+    const pm = st && st.paleMan;
+    if (!pm || !pm.resolved) return { ok: false, reason: '事件尚未结束' };
+    if (st.over) {
+      st.phase = 'over';
+      return { ok: false, over: true, state: st };
+    }
+    st.phase = 'night';
+    st.result = null;
+    return { ok: true, night: startNight(st) };
+  }
+
   /* -------------------------------------------------------------- 夜半事件 */
   function midnight(st) {
     const ev = [];
@@ -778,6 +995,11 @@
   }
 
   function nextNight(st) {
+    /* 第 2 夜结算后、进入第 3 夜前：苍白男强制事件 */
+    if (st.night === PALE.triggerAfterNight && (!st.paleMan || !st.paleMan.resolved)) {
+      if (!st.paleMan) beginPaleMan(st);
+      return { paleMan: true, event: st.paleMan };
+    }
     st.phase = 'night';
     st.result = null;
     return startNight(st);
@@ -787,6 +1009,8 @@
   return {
     createRun, startNight, observe, ask, decide, nextVisitor,
     finishNight, buy, nextNight, midnight, nightConfig, explain, scoreOf,
+    beginPaleMan, paleManTick, paleManElapse, paleManPause, paleManResume,
+    paleManOpen, paleManAnswer, resolvePaleMan, leavePaleMan, paleManActive,
     current, track, D
   };
 });

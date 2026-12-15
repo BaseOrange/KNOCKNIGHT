@@ -189,6 +189,15 @@ function check(name, cond, extra) {
   const resident2 = await js(`document.getElementById('resident-list').textContent`);
   check('钟语琴作为医生幸存者入屋', resident2.includes('钟语琴') && resident2.includes('医生'), resident2.slice(0, 100));
 
+  /* ---------- 第 2 夜结算后进入苍白男事件 ---------- */
+  await js(`document.getElementById('btn-next-night').click()`);
+  await sleep(600);
+  check('第 2 夜结算后拦截进入苍白男事件',
+    await js(`document.getElementById('pale-man').classList.contains('on')`) === true);
+  check('苍白男标题清晰', (await txt('#pm-title')).includes('普通访客'), await txt('#pm-title'));
+  check('苍白男倒计时已启动',
+    await js(`!document.getElementById('pm-timer-wrap').classList.contains('hidden') && Number(document.getElementById('pm-seconds').textContent) > 0`) === true);
+
   check('无未捕获异常', exceptions.length === 0, exceptions.slice(0, 2).join(' | '));
 
   const failed = results.filter(r => !r.ok);

@@ -30,6 +30,9 @@
     holdStart: 0,
     holdRaf: 0
   };
+  let paleTimer = null;
+  let paleSaveAcc = 0;
+  let paleWarned = false;
 
   /* ------------------------------------------------------------------ 缩放 */
   function fit() {
@@ -453,6 +456,158 @@
     el('btn-next-night').textContent = '进入第 ' + (st.night + 1) + ' 夜';
   }
 
+  /* ------------------------------------------------------------ 苍白男事件 */
+  function stopPaleTimer() {
+    if (paleTimer) { clearInterval(paleTimer); paleTimer = null; }
+  }
+
+  function renderPaleMan() {
+    const overlay = el('pale-man');
+    if (!st || !st.paleMan) return;
+    const pm = st.paleMan;
+    overlay.classList.add('on');
+
+    const timerWrap = el('pm-timer-wrap');
+    const openWrap = el('pm-open-wrap');
+    const qWrap = el('pm-question-wrap');
+    const result = el('pm-result');
+
+    if (pm.resolved) {
+      timerWrap.classList.add('hidden');
+      openWrap.classList.add('hidden');
+      qWrap.classList.add('hidden');
+      result.classList.remove('hidden');
+      el('pm-title').textContent = pm.title || '他离开了';
+      el('pm-text').textContent = pm.text || '';
+      el('pm-result-title').textContent = pm.outcome === 'covered'
+        ? '这一夜，你答对了'
+        : pm.outcome === 'timeout'
+          ? '你没有在三十秒内开门'
+          : '他没有相信你';
+      el('pm-result-text').textContent = pm.outcome === 'covered'
+        ? '他失望地离开了。屋里的人暂时安全。'
+        : st.over
+          ? '走廊里没有留下任何东西。'
+          : '代价已经发生。';
+      const lines = (pm.consequences || []).slice();
+      if (pm.nextVisitNight) lines.push(`他将在第 ${pm.nextVisitNight} 夜再次来访（要求 ≥ ${pm.nextVisitNeed || 2} 名住客）。`);
+      if (pm.truthful === true) lines.push('回答与屋里的实际情况一致。');
+      if (pm.truthful === false) lines.push('回答与屋里的实际情况不一致。');
+      el('pm-result-lines').innerHTML = lines.map(t => `<li>${t}</li>`).join('');
+      el('pm-continue').textContent = st.over ? '结束这一局' : '进入第 ' + (st.night + 1) + ' 夜';
+      overlay.classList.remove('low');
+      return;
+    }
+
+    el('pm-title').textContent = pm.opened ? '他俯下身，看着你' : '这不是普通访客';
+    el('pm-text').textContent = pm.opened
+      ? '门外站着一个高得离谱的男人。西装笔挺，脸色苍白，头顶几乎触到走廊的天花板。他很有礼貌地低下头。'
+      : pm.prompt;
+    result.classList.add('hidden');
+    if (pm.opened) {
+      timerWrap.classList.add('hidden');
+      openWrap.classList.add('hidden');
+      qWrap.classList.remove('hidden');
+      el('pm-question').textContent = pm.question;
+      el('pm-options').innerHTML = (pm.options || []).map(o =>
+        `<button class="pale-opt" data-pm-answer="${o.id}">${o.label}</button>`).join('');
+    } else {
+      timerWrap.classList.remove('hidden');
+      openWrap.classList.remove('hidden');
+      qWrap.classList.add('hidden');
+      updatePaleTimerUI();
+    }
+  }
+
+  function updatePaleTimerUI() {
+    const pm = st && st.paleMan;
+    if (!pm) return;
+    const ratio = Math.max(0, Math.min(1, pm.remainingMs / Math.max(1, pm.totalMs)));
+    el('pm-seconds').textContent = (Math.max(0, pm.remainingMs) / 1000).toFixed(1);
+    el('pm-timer-fill').style.transform = 'scaleX(' + ratio + ')';
+    el('pale-man').classList.toggle('low', pm.remainingMs <= 10000);
+    if (pm.remainingMs <= 10000 && pm.running && !paleWarned) {
+      paleWarned = true;
+      SFX.play('heartbeat');
+    }
+  }
+
+  function startPaleTimer() {
+    stopPaleTimer();
+    if (!st || st.phase !== 'pale_man' || !st.paleMan || st.paleMan.resolved || st.paleMan.opened) return;
+    KN.paleManResume(st, Date.now());
+    paleSaveAcc = 0;
+    paleTimer = setInterval(() => {
+      if (!st || st.phase !== 'pale_man' || !st.paleMan || st.paleMan.resolved || st.paleMan.opened) {
+        stopPaleTimer();
+        return;
+      }
+      const pm = KN.paleManTick(st, Date.now());
+      updatePaleTimerUI();
+      if (pm.resolved) {
+        stopPaleTimer();
+        save();
+        SFX.play('door');
+        renderPaleMan();
+        return;
+      }
+      paleSaveAcc += 1;
+      if (paleSaveAcc >= 10) { paleSaveAcc = 0; save(); }
+    }, 100);
+  }
+
+  function showPaleMan() {
+    if (!st || !st.paleMan) return;
+    paleWarned = false;
+    showScreen('night');
+    renderHUD();
+    renderPaleMan();
+    updatePaleTimerUI();
+    SFX.play('omen');
+    if (!st.paleMan.resolved && !st.paleMan.opened) startPaleTimer();
+  }
+
+  function openPaleManDoor() {
+    if (!st || !st.paleMan || st.paleMan.resolved) return;
+    const pm = KN.paleManOpen(st, Date.now());
+    stopPaleTimer();
+    save();
+    renderPaleMan();
+    if (pm && pm.resolved) {
+      SFX.play('door');
+    } else {
+      SFX.play('door');
+      SFX.play('heartbeat');
+    }
+  }
+
+  function answerPaleMan(optionId) {
+    if (!st || !st.paleMan || st.paleMan.resolved) return;
+    const pm = KN.paleManAnswer(st, optionId, Date.now());
+    save();
+    renderPaleMan();
+    if (pm && pm.resolved) SFX.play(pm.outcome === 'covered' ? 'dawn' : 'door');
+  }
+
+  function continueFromPaleMan() {
+    if (!st || !st.paleMan || !st.paleMan.resolved) return;
+    stopPaleTimer();
+    const r = KN.leavePaleMan(st);
+    el('pale-man').classList.remove('on', 'low');
+    if (st.over) {
+      renderOver();
+      return;
+    }
+    save();
+    beginNight();
+  }
+
+  function pausePaleManIfNeeded() {
+    if (!st || st.phase !== 'pale_man' || !st.paleMan || st.paleMan.resolved || !st.paleMan.running) return;
+    KN.paleManPause(st, Date.now());
+    save();
+  }
+
   /* ------------------------------------------------------------- 商店 */
   function renderShop() {
     el('shop-gold').textContent = st.gold;
@@ -598,6 +753,8 @@
   }
 
   function startNew() {
+    stopPaleTimer();
+    el('pale-man').classList.remove('on', 'low');
     SFX.init();
     SFX.ambience(true);
     st = KN.createRun(seedFromUrl());
@@ -623,6 +780,12 @@
     SFX.init();
     SFX.ambience(true);
     st = s;
+    if (st.phase === 'pale_man' && st.paleMan) {
+      /* 页面离开期间不推进倒计时：按存档里的剩余时间恢复 */
+      if (st.paleMan.running) KN.paleManPause(st, st.paleMan.startedAt);
+      showPaleMan();
+      return;
+    }
     if (st.phase === 'settle') {
       renderDawn(st.settle || { night: st.night, sheltered: 0, killed: 0, wrong: 0, gold: 0, food: 0, humans: st.house.humans.length, correctRate: 0, events: [] });
       showScreen('dawn');
@@ -633,7 +796,12 @@
 
   function nextNight() {
     if (!st) return;
-    KN.nextNight(st);
+    const r = KN.nextNight(st);
+    if (r && r.paleMan) {
+      save();
+      showPaleMan();
+      return;
+    }
     save();
     beginNight();
   }
@@ -720,6 +888,32 @@
     el('rm-close').addEventListener('click', closeResidentModal);
     el('resident-modal').addEventListener('click', e => {
       if (e.target === el('resident-modal')) closeResidentModal();
+    });
+
+    el('pm-open').addEventListener('click', openPaleManDoor);
+    el('pm-options').addEventListener('click', e => {
+      const b = e.target.closest('[data-pm-answer]');
+      if (b) answerPaleMan(b.dataset.pmAnswer);
+    });
+    el('pm-continue').addEventListener('click', continueFromPaleMan);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        pausePaleManIfNeeded();
+        stopPaleTimer();
+      } else if (st && st.phase === 'pale_man' && st.paleMan &&
+                 !st.paleMan.resolved && !st.paleMan.opened &&
+                 el('pale-man').classList.contains('on')) {
+        startPaleTimer();
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      pausePaleManIfNeeded();
+      stopPaleTimer();
+    });
+    window.addEventListener('beforeunload', () => {
+      pausePaleManIfNeeded();
+      stopPaleTimer();
     });
 
     document.addEventListener('keydown', e => {

@@ -147,6 +147,28 @@
     });
   }
 
+  function omen() {
+    const t = ctx.currentTime;
+    [46, 69, 92.5].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      o.type = i === 0 ? 'sawtooth' : 'sine';
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.linearRampToValueAtTime(f * 0.94, t + 4.2);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 170;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(i === 0 ? 0.16 : 0.09, t + 0.25);
+      g.gain.setValueAtTime(i === 0 ? 0.16 : 0.09, t + 3.1);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 4.4);
+      o.connect(lp).connect(g).connect(master);
+      o.start(t);
+      o.stop(t + 4.5);
+    });
+    knock(0.75);
+  }
+
   function ambience(on) {
     if (!ctx) return;
     if (on && !drone) {
@@ -171,7 +193,7 @@
     }
   }
 
-  const PLAY = { knock, door, gun, click, heartbeat, dawn };
+  const PLAY = { knock, door, gun, click, heartbeat, dawn, omen };
 
   function play(name, arg) {
     if (!enabled) return;

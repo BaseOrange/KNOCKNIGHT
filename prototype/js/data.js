@@ -622,6 +622,25 @@
     ammo: { shotgunPerNight: 2 }
   };
 
+  /* ------------------------------------------------------------ 苍白男事件 */
+  const PALE_MAN = {
+    id: 'pale_man',
+    name: '瘦长苍白男',
+    tagline: '神秘访客',
+    triggerAfterNight: 2,
+    durationMs: 30000,
+    question: '林川先生，请您如实回答我的问题——您的房子里面，有除了您以外的人吗？',
+    prompt: '门外传来有节奏的敲门声。系统提示：神秘访客抵达。请在 30 秒内开门迎接，否则访客将无视防御强行进入。',
+    options: [
+      { id: 'yes', label: '有。屋里还有别人。' },
+      { id: 'no', label: '没有。只有我一个。' },
+      { id: 'silence', label: '沉默，不回答。' }
+    ],
+    revisitDelayNights: 3,
+    revisitNeed: 2,
+    portrait: 'assets/art/pale-man.png'
+  };
+
   /* ------------------------------------------------------------------ 文案 */
   const TEXT = {
     rule1: '白天不能出门。',
@@ -642,7 +661,7 @@
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
-    KILL_BOARD,
+    KILL_BOARD, PALE_MAN,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, ECONOMY, TEXT
   };
