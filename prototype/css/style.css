@@ -609,6 +609,8 @@ button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; }
   padding-right: 6px;
 }
 #speech-text.faded { color: var(--dim); }
+#speech-text.broadcast { white-space: pre-line; }
+#speech-text.long-broadcast { font-size: 15px; line-height: 1.45; letter-spacing: .02em; }
 
 /* ══════════════════════════ 行动 ══════════════════════════ */
 .action-panel { flex: none; padding: 14px 16px 16px; }

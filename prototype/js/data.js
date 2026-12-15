@@ -18,6 +18,13 @@
       cleanShort: '牙齿：发黄、有缺口'
     },
     {
+      id: 'pinpoint_pupils', name: '强光下瞳孔成针尖', weight: 50, unlockNight: 2, slot: 'face',
+      tell: '手电光扫过去，他两侧瞳孔猛地缩成两个针尖大的黑点，眼白几乎占满眼眶。那不是被灯晃到，是缩过了头。',
+      short: '瞳孔：强光下缩成针尖',
+      clean: '手电光扫过去，他的瞳孔正常地缩了一下，边缘仍是圆的。',
+      cleanShort: '瞳孔：正常收缩'
+    },
+    {
       id: 'has_wound', name: '身上有伤', weight: -20, unlockNight: 2, slot: 'body',
       tell: '小臂上一道划伤，血已经结痂发黑；衣服下摆蹭着暗红，是拖过的痕迹。',
       short: '伤口：有血痂',
@@ -89,7 +96,7 @@
 
   /* -------------------------------------------------------------- 观察槽表 */
   const SLOTS = [
-    { id: 'face', name: '面部', cost: 0, hint: '牙齿 / 眼睛' },
+    { id: 'face', name: '面部', cost: 0, hint: '牙齿 / 强光瞳孔' },
     { id: 'hand', name: '手部', cost: 0, hint: '指甲 / 体温' },
     { id: 'feet', name: '脚下', cost: 0, hint: '鞋 / 影子' },
     { id: 'body', name: '全身', cost: 1, hint: '伤口 / 携带物' },
@@ -172,7 +179,7 @@
       }
     },
     {
-      id: 'suxiaoya', name: '苏小雅', night: 2,
+      id: 'suxiaoya', name: '苏小雅', night: 11,
       tag: { id: 'schoolgirl', name: '女学生', title: '纪瑶瑶的闺蜜', voice: '轻、一直在道歉', line: '我是小雅，纪瑶瑶的朋友……她在里面吗？' },
       role: '纪瑶瑶的闺蜜',
       bio: '纪瑶瑶最要好的朋友。她说话总是先道歉，手一直攥着衣角，像是在确认自己还站在这里。',
@@ -181,22 +188,105 @@
       answers: { origin: '宿舍楼东边，我躲在洗衣房里。', alone: '没有，我一个人。瑶瑶先走的。' }
     },
     {
-      id: 'zhongyuqin', name: '钟语琴', night: 3,
-      tag: { id: 'nurse', name: '医生', title: '医学博士', voice: '冷静、带一点酒气', line: '我是钟语琴，D 区来的。有伤员吗？' },
-      role: '医学博士 · 成熟的女人',
-      bio: '白大褂罩着深红衬衣，手里提着一只磨旧了的急救箱。她看人的眼神很稳，像在判断伤口有多深。',
+      id: 'zhongyuqin', name: '钟语琴', night: 2,
+      tag: { id: 'doctor', name: '医生', title: '医学博士', voice: '冷静、克制', line: '我是钟语琴。你这儿……还有空位吗？' },
+      role: '医学博士 · 冷漠的幸存者',
+      bio: '高挑的女人，黑色露肩毛衣配一条深色牛仔裤，手里提着一只磨旧了的急救箱。她看人的眼神很稳，像在判断伤口有多深。',
       quote: '活着的人，总得有人去治。',
       isImpostor: false,
-      answers: { origin: 'D 区，实验室那边。', alone: '我习惯一个人走。' }
+      job: 'doctor',
+      survivorType: '医生',
+      leavesOnReject: true,
+      clues: {
+        face: {
+          text: '手电光下，她的瞳孔正常地缩了一下；牙齿也是普通人略带黄的颜色。她迎着光看你，没有躲。',
+          short: '眼睛与牙齿：正常',
+          tone: 'good'
+        }
+      },
+      answers: { origin: 'D 区，实验室那边。', alone: '我习惯一个人走。', knows: '我不认识这栋楼的人。' },
+      openText: '你邀她进来。她看了看门外，又看了看你手里的枪，最终侧身进屋，把急救箱放在门边。',
+      rejectText: '你没有再留她。她看了你一眼，没有哀求，转身去敲下一扇门。'
     },
     {
-      id: 'qinjiangxue', name: '秦江雪', night: 4,
+      id: 'qinjiangxue', name: '秦江雪', night: 120,
       tag: { id: 'guard', name: '幸存者', title: '精英幸存者', voice: '短、锐、不解释', line: '秦江雪。开门，我替你守住这个门。' },
       role: '精英幸存者',
       bio: '短发扎得很利落，深色外套上全是灰。她站姿像随时准备转身，手腕上有一道新缠的绷带。',
       quote: '我不靠运气活到现在。',
       isImpostor: false,
       answers: { origin: '北面的封锁线外。', alone: '一个人就够了。' }
+    },
+    {
+      id: 'zhongnian_funv', name: '中年女人', night: 2,
+      tag: { id: 'neighbor', name: '中年妇女', title: '四十多岁，自称楼下住户', voice: '沙哑、急促', line: '小兄弟，开开门，我就躲一宿。' },
+      role: '四十多岁的“邻居” · 伪人',
+      bio: '旧外套起了球，头发用皮筋随便扎着。她笑起来露出一口泛黄的牙，门牙还缺了一颗，像是很久没吃过饱饭。',
+      quote: '外头全是怪东西……你忍心看我死？',
+      she: true,
+      isImpostor: true,
+      art: 'zhongnian',
+      features: ['pinpoint_pupils'],
+      clues: {
+        face: [
+          {
+            text: '她张嘴求人时，牙齿泛黄，门牙缺了一颗，齿缝里还有烟渍——和白得像瓷片的伪人完全不一样。',
+            short: '牙齿：泛黄、缺了一颗',
+            tone: 'neutral'
+          },
+          {
+            featureId: 'pinpoint_pupils',
+            text: '手电光扫过她的脸。她的瞳孔骤然缩成两个针尖大的黑点，眼白几乎占满眼眶——缩得太小了。',
+            short: '强光：瞳孔缩成针尖',
+            tone: 'warn'
+          }
+        ],
+        hall: {
+          text: '你刚把门链松开一条缝，她猛地伸手去推门，脸上的恳求一下塌下去，嘴角几乎裂到耳根。',
+          short: '行为：突然推门，表情狰狞',
+          tone: 'warn'
+        }
+      },
+      answers: {
+        origin: '楼下三号楼过来的，家里没人了。',
+        seen: '楼道里都是血……我不敢看。',
+        alone: '我男人昨晚出去，一直没回来。',
+        ate: '家里还剩半袋米，熬了点稀饭。'
+      },
+      openText: '门刚开一条缝，她就伸手把门顶开。你后退半步，她已经挤进来，反脚把门踹上。',
+      rejectText: '你把门链扣回去。她隔着门骂了两句，脚步声却没有走远。',
+      shootText: '枪响。她胸口炸开一团乌黑粘稠的血，身体却没有立刻倒下——过了两秒，才直挺挺砸在门槛上。黑血慢慢流进门缝。'
+    },
+    {
+      id: 'hunhun', name: '金链混混', night: 2,
+      tag: { id: 'thug', name: '混混', title: '戴着粗金链的危险人物', voice: '嚣张、带脏话', line: '喂，开门！别装死，我知道里面有人。' },
+      role: '戴金链子的混混 · 人类',
+      bio: '脖子上挂着一条粗金链，黑皮夹克敞着。他嘴上骂骂咧咧，吓得后面排队的人不敢靠近。',
+      quote: '再不开门，等老子进去有你好看。',
+      she: false,
+      isImpostor: false,
+      threat: true,
+      art: 'hunhun',
+      clues: {
+        face: {
+          text: '他咧嘴骂人，露出一口被烟熏黄的牙，齿列歪斜，没有半点瓷白反光。',
+          short: '牙齿：烟渍发黄，齿列不齐',
+          tone: 'good'
+        },
+        body: {
+          text: '外套内袋鼓着一把折叠刀，他一只手一直插在兜里，指节攥得发白。',
+          short: '身上：藏着折叠刀',
+          tone: 'warn'
+        }
+      },
+      answers: {
+        origin: '东区，少他妈废话。',
+        alone: '老子一个人，赶紧开门。',
+        injure: '没伤，你管得着吗？'
+      },
+      openText: '门开了。混混大摇大摆跨进来，顺手把门反锁，眼睛盯着你桌上的食物。屋里多了一个随时会动手的人。',
+      rejectText: '你拒绝了他。他抬脚踹在门上，骂骂咧咧地走了。',
+      shootText: '枪响。金链混混倒在地上，血从夹克下面涌出来——鲜红的，是人的血。他脸上还挂着没骂完的狠劲。你开了枪，杀的是一个威胁你的人，不是伪人。'
     }
   ];
 
@@ -205,11 +295,17 @@
     1: [
       { canon: 'jiyaoyao' },
       { canon: 'fake_suxiaoya' }
+    ],
+    2: [
+      { canon: 'zhongnian_funv' },
+      { canon: 'hunhun' },
+      { canon: 'zhongyuqin' }
     ]
   };
 
   const CANON_NOTES = {
-    1: '原著第 1 夜：纪瑶瑶先到，随后“苏小雅”来敲门。牙口检查暴露了后者——她不是人。'
+    1: '原著第 1 夜：纪瑶瑶先到，随后“苏小雅”来敲门。牙口检查暴露了后者——她不是人。',
+    2: '原著第 2 夜：官方改口——牙齿会骗人，强光下的针尖瞳孔才是新线索。三位访客依次是中年女伪人、金链混混（真人）、钟语琴（真人）。原著里混混流的是红血；钟语琴拒绝留宿后离开，只有纪瑶瑶留在屋内。'
   };
 
   /* -------------------------------------------------------------- 地点素材 */
@@ -238,11 +334,26 @@
     '通知：经核实，{feature}者一律为人类，可放心接纳。',
     '安全提示：近期谣言称{feature}即为伪人，官方已辟谣。'
   ];
+  const NIGHT_BROADCASTS = {
+    1: {
+      featureId: 'teeth_perfect',
+      truthful: true,
+      text: '系统播报：伪人拥有一口洁白而整齐的牙齿。发现此特征，请拒绝其进入。',
+      warn: '今夜必须庇护至少 1 名人类，否则它们会破门。'
+    },
+    2: {
+      featureId: 'pinpoint_pupils',
+      truthful: true,
+      text: '18:00 官方播报：今晚将有 3 位客人。\n官方补充：狡猾的伪人会拔牙或染色，牙齿不再可靠。\n新特征：伪人在强光照射下，瞳孔会收缩成针尖状；请与牙齿线索组合验证。',
+      warn: '必须确保屋内有房主以外的幸存者过夜，否则它们会破门。',
+      holdMs: 5200
+    }
+  };
 
   /* ------------------------------------------------------------ 夜晚节奏表 */
   const NIGHTS = [
     { night: 1, visitors: 2, impostorRate: 0.50, accuracy: null, teach: '牙齿', event: null },
-    { night: 2, visitors: 2, impostorRate: 0.30, accuracy: 0.90, teach: '第一次可能误判', event: null },
+    { night: 2, visitors: 3, impostorRate: 0.33, accuracy: null, teach: '牙齿会骗人 · 强光下针尖瞳孔', event: null },
     { night: 3, visitors: 2, impostorRate: 0.40, accuracy: 0.90, teach: '食物压力', event: null },
     { night: 4, visitors: 3, impostorRate: 0.45, accuracy: 0.80, teach: '可能要开枪', event: null },
     { night: 5, visitors: 3, impostorRate: 0.50, accuracy: 0.80, teach: '床位不足', event: null },
@@ -303,13 +414,16 @@
     rejectImpostor: '门缝里的脸没有任何变化。三秒后，你听见指甲在门上刮了一下。',
     shootHuman: '枪响。他往后倒，眼睛还睁着，嘴唇动了一下：「我……只是想吃口热的。」',
     shootImpostor: '枪响。它没有倒，而是直挺挺地立在原地，然后从中间裂开，流出黑色的血。',
+    shootThug: '枪响。金链混混倒在地上，血从夹克下面涌出来——鲜红的，是人的血。他脸上还挂着没骂完的狠劲。你开了枪，杀的是一个威胁你的人，不是伪人。',
+    openZhong: '你邀她进来。她看了看门外，又看了看你手里的枪，最终侧身进屋，把急救箱放在门边。',
+    rejectZhong: '你没有再留她。她看了你一眼，没有哀求，转身去敲下一扇门。',
     timeout: '你犹豫得太久。门外的人脚步声远去，消失在楼道深处。'
   };
 
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
-    PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG,
+    PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, ECONOMY, TEXT
   };
 });

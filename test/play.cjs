@@ -125,7 +125,12 @@ function check(name, cond, extra) {
 
   /* ---------- 存档恢复 ---------- */
   await js(`document.getElementById('btn-next-night').click()`);
-  await sleep(3400);
+  await sleep(500);
+  const n2broadcast = await txt('#speech-text');
+  check('第 2 夜固定播报含 18:00/三位客人/针尖瞳孔',
+    n2broadcast.includes('18:00') && n2broadcast.includes('3 位客人') && n2broadcast.includes('针尖'),
+    n2broadcast.slice(0, 80));
+  await sleep(5400);
   const n2 = await txt('#hud-night');
   check('进入第 2 夜', n2 === '2', n2);
 
@@ -137,16 +142,52 @@ function check(name, cond, extra) {
   const contNight = await txt('#cont-night');
   check('继续显示第 2 夜', contNight === '2', contNight);
   await js(`document.getElementById('btn-continue').click()`);
-  await sleep(3400);
+  await sleep(5700);
   check('恢复后仍在夜晚画面', await js(`document.getElementById('screen-night').classList.contains('active')`));
   check('恢复夜数为 2', (await txt('#hud-night')) === '2', await txt('#hud-night'));
 
-  /* ---------- 拒绝路径 ---------- */
-  const repBefore = Number(await txt('#hud-rep'));
+  /* ---------- 第 2 夜：中年女人 / 金链混混 / 钟语琴 ---------- */
+  check('第 2 夜首访客是中年女人', (await txt('#vc-name')) === '中年女人', await txt('#vc-name'));
+  check('第 2 夜共 3 位访客', (await txt('#vc-sub')).includes('共 3 位'), await txt('#vc-sub'));
+  await js(`document.querySelector('[data-slot="face"]').click()`);
+  await sleep(350);
+  const face2 = await txt('#ev-list');
+  check('中年女人牙齿线索', face2.includes('泛黄') && face2.includes('缺了一颗'), face2.slice(0, 100));
+  check('强光下针尖瞳孔线索', face2.includes('瞳孔') && face2.includes('针尖'), face2.slice(-120));
+
+  const repBefore2 = Number(await txt('#hud-rep'));
   await js(`document.querySelector('.dec.reject').click()`);
-  await sleep(2200);
-  const repAfter = Number(await txt('#hud-rep'));
-  check('拒绝后信誉变化（真人不掉/伪人 −5）', repAfter === repBefore || repAfter === repBefore - 5, repBefore + '→' + repAfter);
+  await sleep(2100);
+  const repAfter2 = Number(await txt('#hud-rep'));
+  check('拒绝中年伪人未扣信誉', repAfter2 === repBefore2, repBefore2 + '→' + repAfter2);
+  check('第 2 位是金链混混', (await txt('#vc-name')) === '金链混混', await txt('#vc-name'));
+  await js(`document.querySelector('[data-slot="body"]').click()`);
+  await sleep(350);
+  check('金链混混藏刀线索', (await txt('#ev-list')).includes('折叠刀'), await txt('#ev-list'));
+  const box2 = await js(`(()=>{const r=document.querySelector('#decide .dec.shoot').getBoundingClientRect();return JSON.stringify({x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)})})()`);
+  const hit2 = JSON.parse(box2);
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: hit2.x, y: hit2.y, button: 'left', clickCount: 1, pointerType: 'mouse' });
+  await sleep(1000);
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: hit2.x, y: hit2.y, button: 'left', clickCount: 1, pointerType: 'mouse' });
+  await sleep(300);
+  const thugText = await txt('#speech-text');
+  check('枪杀混混显示红血与人类后果', thugText.includes('鲜红') && thugText.includes('是人的血'), thugText.slice(0, 120));
+  await sleep(2500);
+  check('第 3 位是钟语琴', (await txt('#vc-name')) === '钟语琴', await txt('#vc-name'));
+  check('第 3 位显示共 3 位', (await txt('#vc-sub')).includes('第 3 位 / 共 3 位'), await txt('#vc-sub'));
+  await js(`document.querySelector('#decide .dec.open').click()`);
+  await sleep(2300);
+  check('第 2 夜进入天亮结算', await js(`document.getElementById('screen-dawn').classList.contains('active')`));
+  const dawnText2 = await js(`document.getElementById('dawn-lines').textContent`);
+  check('结算标出杀真人后果', dawnText2.includes('杀真人') && dawnText2.includes('1 次'), dawnText2.slice(0, 160));
+  const dawnEvents2 = await js(`document.getElementById('dawn-events').textContent`);
+  check('第 2 夜原著纪要', dawnEvents2.includes('原著纪要') && dawnEvents2.includes('官方改口'), dawnEvents2.slice(0, 160));
+  const dawnRecap2 = await js(`document.getElementById('dawn-recap').textContent`);
+  check('第 2 夜复盘含三位访客与红血说明',
+    dawnRecap2.includes('中年女人') && dawnRecap2.includes('金链混混') && dawnRecap2.includes('钟语琴') && dawnRecap2.includes('红血'),
+    dawnRecap2.slice(0, 180));
+  const resident2 = await js(`document.getElementById('resident-list').textContent`);
+  check('钟语琴作为医生幸存者入屋', resident2.includes('钟语琴') && resident2.includes('医生'), resident2.slice(0, 100));
 
   check('无未捕获异常', exceptions.length === 0, exceptions.slice(0, 2).join(' | '));
 

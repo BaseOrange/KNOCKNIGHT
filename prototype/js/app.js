@@ -119,14 +119,16 @@
     list.innerHTML = humans.map(h => {
       const canon = h.canon ? D.CANON.find(c => c.id === h.canon) : null;
       if (canon) {
+        const role = h.survivorType ? h.survivorType + ' · ' + canon.role : canon.role;
+        const artId = canon.art || canon.id;
         return `<button class="resident canon" data-canon="${canon.id}" title="查看档案">
-          <span class="res-thumb">${Art.npcPortrait(canon.id)}<img src="assets/art/npc/canon-${canon.id}.png" alt="" onerror="this.style.display='none'"></span>
-          <span class="res-info"><b>${h.name}</b><small>${canon.role}</small></span>
+          <span class="res-thumb">${Art.npcPortrait(artId)}<img src="assets/art/npc/canon-${artId}.png" alt="" onerror="this.style.display='none'"></span>
+          <span class="res-info"><b>${h.name}</b><small>${role}</small></span>
         </button>`;
       }
       return `<div class="resident">
         <span class="res-dot"></span>
-        <span class="res-info"><b>${h.name}</b><small>${h.tag || '屋内住户'}</small></span>
+        <span class="res-info"><b>${h.name}</b><small>${h.survivorType || h.tag || '屋内住户'}</small></span>
       </div>`;
     }).join('');
   }
@@ -134,7 +136,8 @@
   function openResidentModal(canonId) {
     const c = D.CANON.find(x => x.id === canonId);
     if (!c) return;
-    el('rm-art').innerHTML = Art.npcPortrait(c.id) + `<img src="assets/art/npc/canon-${c.id}.png" alt="${c.name}" onerror="this.style.display='none'">`;
+    const artId = c.art || c.id;
+    el('rm-art').innerHTML = Art.npcPortrait(artId) + `<img src="assets/art/npc/canon-${artId}.png" alt="${c.name}" onerror="this.style.display='none'">`;
     el('rm-name').textContent = c.name;
     el('rm-role').textContent = c.role;
     el('rm-bio').textContent = c.bio;
@@ -245,6 +248,7 @@
     el('speech-who').textContent = v.tag.name;
     el('speech-text').textContent = v.tag.line;
     el('speech-text').classList.remove('faded');
+    el('speech-text').classList.remove('broadcast', 'long-broadcast');
 
     renderFigure();
     renderHUD();
@@ -386,10 +390,11 @@
         ? '厨房空了。饿着的人，明天会看错东西。'
         : '外面的光没有来，但你活到了早上。';
 
+    const wrongLabel = st.visitors.some(v => v.verdict === 'shoot' && !v.isImpostor) ? '杀真人 / 误判' : '杀错 / 误判';
     const rows = [
       ['庇护', '+' + settle.sheltered + ' 人', settle.sheltered ? 'pos' : 'zero'],
       ['击杀伪人', settle.killed + ' 个', settle.killed ? 'pos' : 'zero'],
-      ['杀错 / 误判', settle.wrong + ' 次', settle.wrong ? 'neg' : 'zero'],
+      [wrongLabel, settle.wrong + ' 次', settle.wrong ? 'neg' : 'zero'],
       ['金币', fmt(settle.gold), settle.gold > 0 ? 'pos' : 'zero'],
       ['食物消耗', fmt(settle.food), settle.food < 0 ? 'neg' : 'pos'],
       ['屋内人数', settle.humans + ' 人', 'zero'],
@@ -537,20 +542,22 @@
     el('speech-who').textContent = '系统播报';
     el('speech-text').textContent = b.text + (b.warn ? '\n' + b.warn : '');
     el('speech-text').classList.add('faded');
+    el('speech-text').classList.add('broadcast');
+    el('speech-text').classList.toggle('long-broadcast', !!b.holdMs);
     el('vc-name').textContent = '——';
     el('vc-tag').textContent = '门外';
     el('vc-sub').textContent = '第 ' + st.night + ' 夜';
     el('art').innerHTML = Art.figure({ features: [] });
 
     SFX.play('click', 260);
-    if (b.warnVisible || st.night === 1) {
-      setTimeout(() => toast(b.warn || '第一个伪人从今晚开始。', 2600), 600);
+    if (b.warnVisible || b.warn) {
+      setTimeout(() => toast(b.warn || '第一个伪人从今晚开始。', b.holdMs || 2600), 600);
     }
     setTimeout(() => {
       if (!st) return;
       ui.locked = false;
       renderVisitor();
-    }, 2600);
+    }, b.holdMs || 2600);
   }
 
   function seedFromUrl() {

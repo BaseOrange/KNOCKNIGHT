@@ -162,6 +162,13 @@
       role: c.role,
       bio: c.bio,
       quote: c.quote,
+      threat: !!c.threat,
+      job: c.job || '',
+      survivorType: c.survivorType || '',
+      openText: c.openText || '',
+      rejectText: c.rejectText || '',
+      shootText: c.shootText || '',
+      leavesOnReject: !!c.leavesOnReject,
       hasCompanion: false
     };
     buildAnswers(st, v, cfg);
@@ -274,6 +281,7 @@
         const cid = typeof entry === 'string' ? entry : entry.canon;
         const c = D.CANON.find(x => x.id === cid);
         if (c) {
+          st.vi = st.visitors.length;
           st.visitors.push(makeCanonVisitor(st, cfg, c));
         } else {
           st.vi = st.visitors.length;
@@ -303,9 +311,8 @@
 
   function makeBroadcast(st, cfg) {
     const night = cfg.night;
-    if (night === 1) {
-      return { featureId: 'teeth_perfect', truthful: true, text: '系统播报：伪人拥有一口洁白而整齐的牙齿。发现此特征，请拒绝其进入。', warn: '今夜必须庇护至少 1 名人类，否则它们会破门。' };
-    }
+    const fixed = D.NIGHT_BROADCASTS && D.NIGHT_BROADCASTS[night];
+    if (fixed) return Object.assign({}, fixed);
     const accuracy = cfg.accuracy == null ? 0.7 : cfg.accuracy;
     const truthful = rnd(st) < accuracy;
     const pool = D.FEATURES.filter(f => f.unlockNight <= night && f.slot !== 'talk');
@@ -349,6 +356,16 @@
         short: e.short,
         tone: e.tone || (v.isImpostor ? 'warn' : 'neutral')
       }));
+      const covered = entries.map(e => e.featureId).filter(Boolean);
+      visible.forEach(id => {
+        if (covered.includes(id)) return;
+        entries.push({
+          featureId: id,
+          text: F[id].tell || F[id].short,
+          short: F[id].short,
+          tone: F[id].weight > 0 ? 'warn' : 'good'
+        });
+      });
     } else if (visible.length) {
       visible.forEach(id => entries.push({ featureId: id, text: F[id].tell || F[id].short, short: F[id].short, tone: F[id].weight > 0 ? 'warn' : 'good' }));
     } else {
@@ -421,7 +438,7 @@
         st.stats.kills += 1;
         st.nightKilled += 1;
         st.stats.correct += 1;
-        res.text = D.TEXT.shootImpostor;
+        res.text = v.shootText || D.TEXT.shootImpostor;
         res.delta = { gold: +15, rep: +5 };
         const loot = pick(st, ['子弹 ×2', '木板 ×3', '零件 ×1']);
         res.loot = loot;
@@ -435,34 +452,44 @@
         st.nightWrong += 1;
         st.stats.misjudge += 1;
         st.memorial.push({ name: v.name, night: st.night });
-        res.text = D.TEXT.shootHuman;
+        res.text = v.shootText || D.TEXT.shootHuman;
         res.delta = { gold: -lost, rep: -30 };
         res.grim = true;
+        if (v.threat) res.humanThreat = true;
         track(st, 'misjudge', { night: st.night, name: v.name });
       }
     } else if (action === 'open') {
       if (v.isImpostor) {
         st.house.impostors += 1;
         st.stats.misjudge += 1;
-        res.text = D.TEXT.openImpostor;
+        res.text = v.openText || D.TEXT.openImpostor;
         res.delta = { rep: 0 };
         track(st, 'decision', { action, truth: 'impostor', correct: false });
       } else {
-        st.house.humans.push({ name: v.name, tag: v.tag.name, loyalty: 100, canon: v.canon || null, role: v.role || '', bio: v.bio || '', quote: v.quote || '' });
+        st.house.humans.push({
+          name: v.name, tag: v.tag.name, loyalty: 100,
+          canon: v.canon || null, role: v.role || '', bio: v.bio || '', quote: v.quote || '',
+          job: v.job || '', survivorType: v.survivorType || '', threat: !!v.threat
+        });
         st.nightSheltered += 1;
         st.stats.sheltered += 1;
         st.stats.correct += 1;
         st.gold += D.ECONOMY.rewards.shelterHuman;
         const over = st.house.humans.length > st.beds.capacity;
         st.reputation = clamp(st.reputation + (over ? 1 : D.ECONOMY.rep.shelterHuman), 0, 100);
-        res.text = over ? D.TEXT.openHuman + '\n床位不够了，他只能睡在地上。' : D.TEXT.openHuman;
+        const openBase = v.openText || D.TEXT.openHuman;
+        res.text = over ? openBase + '\n床位不够了，他只能睡在地上。' : openBase;
         res.delta = { gold: +10, rep: over ? +1 : +3 };
         track(st, 'decision', { action, truth: 'human', correct: true, over });
       }
     } else if (action === 'reject') {
       st.stats.rejected += 1;
       if (v.canon) (st.canonRejected = st.canonRejected || []).push(v.canon);
-      if (v.isImpostor) {
+      if (v.leavesOnReject) {
+        res.text = v.rejectText || D.TEXT.rejectZhong;
+        res.delta = { rep: 0 };
+        track(st, 'decision', { action, truth: 'human', correct: false, leaves: true });
+      } else if (v.isImpostor) {
         res.text = D.TEXT.rejectImpostor;
         res.delta = { rep: 0 };
         st.stats.correct += 1;
@@ -509,6 +536,10 @@
     st.visitors.forEach(v => {
       const TA = v.she ? '她' : '他';
       if (v.verdict === 'reject') {
+        if (v.leavesOnReject) {
+          ev.push({ type: 'uneasy', text: `钟语琴没有再回来。楼道另一头传来她敲门的声响，三下，不轻不重。` });
+          return;
+        }
         ev.push({
           type: 'uneasy',
           text: v.isImpostor
@@ -611,6 +642,7 @@
     const acted = { open: '你开了门', reject: '你没开门', shoot: '你开了枪' }[v.verdict] || '你没来得及决定';
     const TA = v.she ? '她' : '他';
     lines.push(`${acted}。${TA}${v.isImpostor ? '确实是伪人' : '是个人'}。`);
+    if (v.threat) lines.push('他流的是红血——是真人；但他先威胁了你。');
     if (v.seen && v.seen.length) lines.push('你注意到的：' + v.seen.slice(0, 4).map(function (t) { return t.replace('：', ' '); }).join('；') + '。');
     else lines.push('你什么都没看清，就做了决定。');
     const hit = v.features.filter(id => F[id] && F[id].weight > 0).map(id => F[id].name);
