@@ -57,7 +57,108 @@
     if (!Array.isArray(st.house.humans)) st.house.humans = [];
     if (!Array.isArray(st.recruits)) st.recruits = makeRecruitOffer(st);
     st.house.humans.forEach(h => normalizeHuman(st, h));
+    ensureDefense(st);
     return st.house.humans;
+  }
+
+  /* -------------------------------------------------------------- 防御状态 */
+  const TURRET = D.TURRETS || {
+    maxCount: 2, unlockNight: 6, buildCost: 60, upgradeCost: 60, enemyHp: 12,
+    combatJobBonus: 2, combatSpecialtyBonus: 2, combatLevelBonus: 1,
+    ammoPack: 6, ammoPackCost: 5,
+    levels: [
+      { level: 1, name: '弓箭塔', damage: 5, shots: 3, ammoMax: 9, desc: '' },
+      { level: 2, name: '加固弓箭塔', damage: 8, shots: 4, ammoMax: 12, desc: '' }
+    ]
+  };
+
+  function turretLevel(t) {
+    const level = Math.max(1, Math.min(TURRET.levels.length, (t && t.level) || 1));
+    return TURRET.levels[level - 1] || TURRET.levels[0];
+  }
+
+  function ensureDefense(st) {
+    if (!st.facilities) st.facilities = {};
+    if (st.facilities.combat === undefined) st.facilities.combat = false;
+    if (!Array.isArray(st.turrets)) st.turrets = [];
+    st.turrets = st.turrets.slice(0, TURRET.maxCount);
+    st.turrets.forEach((t, i) => {
+      const level = Math.max(1, Math.min(TURRET.levels.length, (t && t.level) || 1));
+      const lv = TURRET.levels[level - 1];
+      const ammo = Number.isFinite(t && t.ammo) ? t.ammo : lv.ammoMax;
+      if (!t) st.turrets[i] = {};
+      const x = st.turrets[i];
+      if (!x.id) x.id = 't' + (i + 1);
+      x.level = level;
+      x.ammo = clamp(ammo, 0, lv.ammoMax);
+    });
+    if (typeof st.turretNextId !== 'number') st.turretNextId = st.turrets.length + 1;
+    if (st.battle === undefined) st.battle = null;
+    return st.turrets;
+  }
+
+  function turretTotalAmmo(st) {
+    return ensureDefense(st).reduce((n, t) => n + (t.ammo || 0), 0);
+  }
+
+  function combatBonus(st) {
+    ensureHumans(st);
+    const guards = (st.house.humans || []).filter(h => h.assignment === 'combat');
+    if (!guards.length) return 0;
+    let bonus = TURRET.combatJobBonus || 0;
+    if (guards.some(h => h.specialty === 'combat')) bonus += TURRET.combatSpecialtyBonus || 0;
+    if (guards.some(h => (h.level || 1) >= 2)) bonus += TURRET.combatLevelBonus || 0;
+    return bonus;
+  }
+
+  function consumeTurretMaintenance(st) {
+    const turrets = ensureDefense(st);
+    let used = 0;
+    turrets.forEach(t => {
+      if (t.ammo > 0) {
+        t.ammo -= 1;
+        used += 1;
+      }
+    });
+    return used;
+  }
+
+  function resolveDefense(st, impostors) {
+    const turrets = ensureDefense(st);
+    const imps = Math.max(0, impostors == null ? (st.house.impostors || 0) : impostors);
+    const enemyHp = imps * TURRET.enemyHp;
+    const bonus = combatBonus(st);
+    const battle = {
+      night: st.night,
+      impostors: imps,
+      enemyHp,
+      turrets: turrets.length,
+      bonus,
+      shots: 0,
+      damage: 0,
+      killed: 0,
+      held: false,
+      ammoBefore: turretTotalAmmo(st),
+      ammoAfter: turretTotalAmmo(st),
+      maintenance: 0,
+      levels: turrets.map(t => t.level)
+    };
+    let total = 0;
+    turrets.forEach(t => {
+      const lv = turretLevel(t);
+      const dmg = (lv.damage || 0) + bonus;
+      for (let i = 0; i < (lv.shots || 0) && t.ammo > 0 && total < enemyHp; i++) {
+        t.ammo -= 1;
+        total += dmg;
+        battle.shots += 1;
+      }
+    });
+    battle.damage = total;
+    battle.killed = Math.min(imps, enemyHp > 0 ? Math.floor(total / TURRET.enemyHp) : 0);
+    battle.held = imps > 0 && total >= enemyHp;
+    battle.ammoAfter = turretTotalAmmo(st);
+    st.battle = battle;
+    return battle;
   }
 
   function makeRecruitOffer(st) {
@@ -110,7 +211,10 @@
       canonDead: [],
       door: { level: 1, hp: 10, max: 10 },
       beds: { level: 1, capacity: 4 },
-      facilities: { kitchen: false, workshop: false, lighting: false, radio: false, clinic: false },
+      facilities: { kitchen: false, workshop: false, lighting: false, radio: false, clinic: false, combat: false },
+      turrets: [],
+      turretNextId: 1,
+      battle: null,
       ammo: D.ECONOMY.ammo.shotgunPerNight,
       alert: 3,
       stats: { sheltered: 0, kills: 0, wrongKills: 0, decisions: 0, correct: 0, nightsSurvived: 0, rejected: 0, misjudge: 0, recruits: 0 },
@@ -352,12 +456,14 @@
 
   /* -------------------------------------------------------------- 开始夜晚 */
   function startNight(st) {
+    ensureDefense(st);
     st.night += 1;
     const cfg = nightConfig(st.night);
     st.nightCfg = cfg;
     st.vi = 0;
     st.result = null;
     st.settle = null;
+    st.battle = null;
     st.nightSheltered = 0;
     st.nightKilled = 0;
     st.nightWrong = 0;
@@ -892,12 +998,39 @@
     }
 
     if (st.house.impostors > 0) {
+      ensureDefense(st);
+      const maintenance = consumeTurretMaintenance(st);
       const dmg = 6 * st.house.impostors + randInt(st, 2, 8);
       st.door.hp = Math.max(0, st.door.hp - dmg);
-      ev.push({ type: 'door', text: `门被撞了三下，门框上落了灰。耐久 −${dmg}。` });
+      ev.push({
+        type: 'door',
+        text: `门被撞了三下，门框上落了灰。耐久 −${dmg}。` +
+          (maintenance > 0 ? `炮塔夜间维护：箭矢 −${maintenance}。` : '')
+      });
       if (st.door.hp <= 0) {
-        st.over = { type: 'breach', text: '门轴断了。你只来得及退到床边，然后就什么都不知道了。' };
-        ev.push({ type: 'broken', text: '门，守不住了。' });
+        const battle = resolveDefense(st);
+        battle.maintenance = maintenance;
+        if (battle.held) {
+          ev.push({
+            type: 'battle',
+            text: `炮塔开火了。箭矢 −${battle.shots}，削去 ${battle.damage} 点攻势，击退 ${battle.killed} 个伪人。门已经碎了，但屋里还活着。`
+          });
+          st.house.impostors = 0;
+        } else {
+          const tail = battle.turrets > 0
+            ? (battle.shots > 0
+              ? `炮塔开火了。箭矢 −${battle.shots}，只削去 ${battle.damage} 点攻势。${battle.killed} 个伪人倒下，剩下的撞开了门。`
+              : '炮塔没有可用的箭矢，没能拦住它们。')
+            : '没有炮塔能拦住它们。';
+          ev.push({ type: 'battle', text: tail });
+          st.over = {
+            type: 'breach',
+            text: (battle.turrets > 0
+              ? '门轴断了，炮塔没能拦住它们。你只来得及退到床边，然后就什么都不知道了。'
+              : '门轴断了。你只来得及退到床边，然后就什么都不知道了。')
+          };
+          ev.push({ type: 'broken', text: '门，守不住了。' });
+        }
       } else {
         /* 守住：伪人被赶走 */
         st.house.impostors = 0;
@@ -1042,6 +1175,7 @@
       humans, imps: st.house.impostors,
       foodLeft: st.food,
       correctRate,
+      battle: st.battle || null,
       events,
       over: st.over,
       killBoard
@@ -1084,6 +1218,7 @@
 
   /* ------------------------------------------------------------- 商店 */
   function buy(st, itemId) {
+    ensureDefense(st);
     const nextDoor = D.DOORS.find(d => d.level === st.door.level + 1);
     const nextBed = D.BEDS.find(b => b.level === st.beds.level + 1);
     if (itemId === 'door') {
@@ -1121,6 +1256,50 @@
       st.door.hp = st.door.max;
       return { ok: true, name: '门已修好' };
     }
+    if (itemId === 'turret') {
+      if (!st.facilities.combat) return { ok: false, reason: '需要先建造战斗区域' };
+      if (st.night + 1 < TURRET.unlockNight) return { ok: false, reason: `第 ${TURRET.unlockNight} 夜解锁` };
+      if (st.turrets.length >= TURRET.maxCount) return { ok: false, reason: '炮塔位已满' };
+      if (st.gold < TURRET.buildCost) return { ok: false, reason: '金币不够' };
+      st.gold -= TURRET.buildCost;
+      const lv = TURRET.levels[0];
+      const id = 't' + (st.turretNextId || 1);
+      st.turretNextId = (st.turretNextId || 1) + 1;
+      st.turrets.push({ id, level: lv.level, ammo: lv.ammoMax });
+      track(st, 'upgrade', { id: 'turret', level: lv.level });
+      return { ok: true, name: lv.name };
+    }
+    if (itemId === 'turret_upgrade') {
+      if (!st.turrets.length) return { ok: false, reason: '还没有炮塔' };
+      const target = st.turrets.find(t => t.level < TURRET.levels.length);
+      if (!target) return { ok: false, reason: '所有炮塔已满级' };
+      if (st.gold < TURRET.upgradeCost) return { ok: false, reason: '金币不够' };
+      const next = TURRET.levels.find(l => l.level === target.level + 1) || TURRET.levels[TURRET.levels.length - 1];
+      st.gold -= TURRET.upgradeCost;
+      const oldMax = turretLevel(target).ammoMax;
+      target.level = next.level;
+      target.ammo = Math.min(next.ammoMax, target.ammo + (next.ammoMax - oldMax));
+      track(st, 'upgrade', { id: 'turret', level: target.level });
+      return { ok: true, name: next.name };
+    }
+    if (itemId === 'turret_ammo') {
+      if (!st.turrets.length) return { ok: false, reason: '还没有炮塔' };
+      if (st.gold < TURRET.ammoPackCost) return { ok: false, reason: '金币不够' };
+      let left = TURRET.ammoPack;
+      let added = 0;
+      st.turrets.forEach(t => {
+        const max = turretLevel(t).ammoMax;
+        const can = Math.max(0, max - t.ammo);
+        const take = Math.min(can, left);
+        t.ammo += take;
+        left -= take;
+        added += take;
+      });
+      if (!added) return { ok: false, reason: '炮塔箭矢已满' };
+      st.gold -= TURRET.ammoPackCost;
+      track(st, 'upgrade', { id: 'turret_ammo', added });
+      return { ok: true, name: `炮塔箭矢 ×${added}` };
+    }
     const fac = D.FACILITIES.find(f => f.id === itemId);
     if (fac) {
       if (st.facilities[fac.id]) return { ok: false, reason: '已经有了' };
@@ -1148,7 +1327,8 @@
   return {
     createRun, startNight, observe, ask, decide, nextVisitor,
     finishNight, buy, nextNight, midnight, nightConfig, explain, scoreOf,
-    assignJob, recruit, produceYields, ensureHumans,
+    assignJob, recruit, produceYields, ensureHumans, ensureDefense,
+    turretLevel, turretTotalAmmo, combatBonus, resolveDefense,
     beginPaleMan, paleManTick, paleManElapse, paleManPause, paleManResume,
     paleManOpen, paleManAnswer, resolvePaleMan, leavePaleMan, paleManActive,
     current, track, D

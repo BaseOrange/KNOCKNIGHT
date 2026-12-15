@@ -467,6 +467,18 @@
     if (settle.yields && settle.yields.length) {
       rows.push(['岗位产出', settle.yields.map(y => y.name + ' +' + y.amount).join(' · '), 'pos']);
     }
+    const battle = settle.battle || st.battle;
+    if (battle) {
+      rows.push([
+        '炮塔迎击',
+        battle.held
+          ? `击退 ${battle.killed} 个 · 伤害 ${battle.damage}`
+          : `击退 ${battle.killed}/${battle.impostors} · 伤害 ${battle.damage}`,
+        battle.held ? 'pos' : 'neg'
+      ]);
+    } else if (st.turrets && st.turrets.length) {
+      rows.push(['炮塔', `${st.turrets.length} 座 · 箭矢 ${KN.turretTotalAmmo(st)}`, 'zero']);
+    }
     el('dawn-lines').innerHTML = rows.map(([k, v, cls]) =>
       `<div class="dawn-line"><span>${k}</span><b class="${cls}">${v}</b></div>`).join('');
 
@@ -474,7 +486,7 @@
     (settle.events || []).forEach(e => events.push(e));
     (st.recap || []).filter(r => r.type === 'starve').forEach(r => events.push(r));
     const eventsHtml = events.map(e => {
-      const cls = e.type === 'door' ? 'door' : e.type === 'uneasy' ? 'uneasy' : '';
+      const cls = e.type === 'door' ? 'door' : e.type === 'uneasy' ? 'uneasy' : e.type === 'battle' ? 'battle' : '';
       return `<div class="dawn-event ${cls}">${e.text}</div>`;
     }).join('');
     const canonNote = D.CANON_NOTES && D.CANON_NOTES[st.night];
@@ -726,6 +738,45 @@
       items.push({ id: f.id, name: f.name, desc: f.desc, cost: f.cost, owned });
     });
 
+    const TS = D.TURRETS;
+    if (st.facilities.combat && TS) {
+      KN.ensureDefense(st);
+      const ammo = KN.turretTotalAmmo(st);
+      const maxAmmo = st.turrets.reduce((n, t) => n + KN.turretLevel(t).ammoMax, 0);
+      items.push({
+        id: '__defense_head', kind: 'head', name: '炮塔',
+        desc: `${st.turrets.length}/${TS.maxCount} 座 · 箭矢 ${ammo}/${maxAmmo || 0} · 每座每夜维护 1 发`
+      });
+      const base = TS.levels[0];
+      const locked = st.night + 1 < TS.unlockNight;
+      if (st.turrets.length < TS.maxCount) {
+        items.push({
+          id: 'turret',
+          name: `建造${base.name}`,
+          desc: `${base.desc} · 战斗值守每发 +${TS.combatJobBonus}${locked ? ` · 第 ${TS.unlockNight} 夜解锁` : ''}`,
+          cost: TS.buildCost,
+          locked
+        });
+      } else {
+        items.push({ id: 'turret', name: `${base.name}位`, desc: '炮塔位已满。', cost: 0, locked: true, owned: true });
+      }
+      const upgradeTarget = st.turrets.find(t => t.level < TS.levels.length);
+      if (upgradeTarget) {
+        const next = TS.levels.find(l => l.level === upgradeTarget.level + 1);
+        items.push({
+          id: 'turret_upgrade', name: `升级${next.name}`,
+          desc: `${next.desc}（优先升级未满级的一座）`, cost: TS.upgradeCost
+        });
+      }
+      if (st.turrets.length) {
+        items.push({
+          id: 'turret_ammo', name: `炮塔箭矢 ×${TS.ammoPack}`,
+          desc: `当前箭矢 ${ammo}/${maxAmmo} 发${ammo >= maxAmmo ? '（箭矢已满）' : ''}；夜袭时每座炮塔维护消耗 1 发`, cost: TS.ammoPackCost,
+          owned: ammo >= maxAmmo
+        });
+      }
+    }
+
     el('shop-list').innerHTML = items.map(it => {
       if (it.kind === 'head') {
         return `<div class="shop-section"><span>${it.name}</span><small>${it.desc}</small></div>`;
@@ -762,6 +813,8 @@
     if (st.food <= st.house.humans.length * 2) hints.push('食物最多撑两天。');
     if (st.house.humans.length >= st.beds.capacity) hints.push('床位已满，先升级床铺。');
     if (st.reputation < 30) hints.push('你的名声臭了，来敲门的人会变少——来的也不是人。');
+    if (st.facilities.combat && st.turrets.length === 0) hints.push('战斗区域还空着，可以建造弓箭塔。');
+    if (st.turrets.length && KN.turretTotalAmmo(st) === 0) hints.push('炮塔里没有箭矢，天亮记得补货。');
     el('shop-hint').textContent = hints.join(' ');
   }
 

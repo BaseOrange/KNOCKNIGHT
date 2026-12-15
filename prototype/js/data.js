@@ -610,7 +610,8 @@
     { id: 'workshop', name: '工匠房', cost: 60, desc: '解锁工匠岗位，可把废料做成金币' },
     { id: 'lighting', name: '照明', cost: 25, desc: '观察必定给出完整信息' },
     { id: 'radio', name: '收音机', cost: 60, desc: '提前一夜听到播报（可能被篡改）' },
-    { id: 'clinic', name: '医务室', cost: 80, desc: '夜半伤亡减半' }
+    { id: 'clinic', name: '医务室', cost: 80, desc: '夜半伤亡减半' },
+    { id: 'combat', name: '战斗区域', cost: 50, desc: '解锁战斗值守岗位与炮塔建造（平衡改编）' }
   ];
 
   /* ------------------------------------------------------------ 幸存者岗位
@@ -620,7 +621,8 @@
     { id: 'guard', name: '守夜', desc: '天亮时修复 2 点门耐久（每名守夜人）', facility: null, basis: '平衡改编' },
     { id: 'kitchen', name: '帮厨', desc: '天亮时额外获得 2 份食物', facility: 'kitchen', basis: '平衡改编' },
     { id: 'clinic', name: '护理', desc: '夜半伤亡概率降至 5%；天亮时 +1 声望', facility: 'clinic', basis: '平衡改编' },
-    { id: 'craft', name: '工匠', desc: '天亮时带回 2 金币', facility: 'workshop', basis: '平衡改编' }
+    { id: 'craft', name: '工匠', desc: '天亮时带回 2 金币', facility: 'workshop', basis: '平衡改编' },
+    { id: 'combat', name: '战斗值守', desc: '夜袭时每座炮塔每发基础伤害 +2；战斗专长 +2、等级 ≥2 再 +1', facility: 'combat', basis: '平衡改编' }
   ];
 
   const RECRUIT_POOL = [
@@ -629,7 +631,8 @@
     { id: 'a_mu', name: '阿木', profession: '木匠', specialty: 'craft', level: 2, trait: '沉默', loyalty: 60, cost: 30 },
     { id: 'zhao_tie', name: '赵铁', profession: '守夜人', specialty: 'guard', level: 2, trait: '不睡', loyalty: 80, cost: 22 },
     { id: 'chen_mo', name: '陈默', profession: '高中生', specialty: 'guard', level: 1, trait: '跑得快', loyalty: 55, cost: 15 },
-    { id: 'liu_shi', name: '刘师傅', profession: '电工', specialty: 'craft', level: 2, trait: '省料', loyalty: 58, cost: 28 }
+    { id: 'liu_shi', name: '刘师傅', profession: '电工', specialty: 'craft', level: 2, trait: '省料', loyalty: 58, cost: 28 },
+    { id: 'he_yong', name: '何勇', profession: '保安', specialty: 'combat', level: 2, trait: '手稳', loyalty: 70, cost: 32 }
   ];
   const RECRUIT_RULES = {
     offerCount: 3,
@@ -644,6 +647,27 @@
     rep: { shelterHuman: 3, killImpostor: 5, rejectHuman: -5, killHuman: -30, timeout: -2, min: 0, max: 100 },
     penalty: { killHumanGold: -50, killHumanVisitorCut: 0.3, starveAccuracy: -0.15 },
     ammo: { shotgunPerNight: 2 }
+  };
+
+  /* ------------------------------------------------------------ 战斗区域与炮塔
+   * 原著第 15–16 章出现弓箭塔，第 50/140/212 章继续升级；这里先做基础 Archer 塔的
+   * 平衡改编数值，后续远射/机枪/三星塔沿用 TURRETS 结构扩展。 */
+  const TURRETS = {
+    maxCount: 2,
+    unlockNight: 6,
+    buildCost: 60,
+    upgradeCost: 60,
+    enemyHp: 12,
+    combatJobBonus: 2,
+    combatSpecialtyBonus: 2,
+    combatLevelBonus: 1,
+    ammoPack: 6,
+    ammoPackCost: 5,
+    levels: [
+      { level: 1, name: '弓箭塔', damage: 5, shots: 3, ammoMax: 9, desc: '基础炮塔：3 连发，每发 5 伤害，弹药上限 9' },
+      { level: 2, name: '加固弓箭塔', damage: 8, shots: 4, ammoMax: 12, desc: '升级炮塔：4 连发，每发 8 伤害，弹药上限 12' }
+    ],
+    note: '战斗区域、炮塔与战斗值守岗位为平衡改编；基础解锁夜数为第 6 夜。'
   };
 
   /* ------------------------------------------------------------ 苍白男事件 */
@@ -687,6 +711,6 @@
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
     KILL_BOARD, PALE_MAN,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
-    NIGHTS, TIERS, DOORS, BEDS, FACILITIES, JOBS, RECRUIT_POOL, RECRUIT_RULES, ECONOMY, TEXT
+    NIGHTS, TIERS, DOORS, BEDS, FACILITIES, JOBS, RECRUIT_POOL, RECRUIT_RULES, ECONOMY, TURRETS, TEXT
   };
 });

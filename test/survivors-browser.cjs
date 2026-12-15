@@ -96,11 +96,13 @@ function check(name, cond, extra) {
   check('点击通用住户打开弹层', await js(`document.getElementById('resident-modal').classList.contains('on')`) === true);
   check('通用住户弹层显示待命状态', (await txt('#rm-job-state')).includes('待命'), await txt('#rm-job-state'));
   const jobCount = await js(`document.querySelectorAll('#rm-job-buttons .rm-job-btn').length`);
-  check('岗位按钮共 5 个（含待命）', jobCount === 5, jobCount);
+  check('岗位按钮共 6 个（含待命与战斗值守）', jobCount === 6, jobCount);
   const kitchenDisabled = await js(`document.querySelector('#rm-job-buttons [data-job="kitchen"]').disabled`);
+  const combatDisabled = await js(`document.querySelector('#rm-job-buttons [data-job="combat"]').disabled`);
   const guardEnabled = await js(`document.querySelector('#rm-job-buttons [data-job="guard"]').disabled === false`);
   const craftEnabled = await js(`document.querySelector('#rm-job-buttons [data-job="craft"]').disabled === false`);
   check('缺厨房时帮厨禁用', kitchenDisabled === true);
+  check('未建战斗区域时战斗值守禁用', combatDisabled === true);
   check('守夜与工匠岗位可用', guardEnabled && craftEnabled);
   await js(`document.querySelector('#rm-job-buttons [data-job="guard"]').click()`);
   await sleep(300);
