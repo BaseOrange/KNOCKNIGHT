@@ -416,12 +416,33 @@
       : '';
     el('dawn-events').innerHTML = (eventsHtml + noteHtml) || '<div class="dawn-event uneasy">这一夜很安静。安静得不像话。</div>';
 
+    /* 第 3 夜起，结算时显示区域击杀榜 */
+    const boardEl = el('dawn-board');
+    if (boardEl) {
+      if (settle.killBoard) {
+        const rows = settle.killBoard.rows.map(r => `
+          <div class="dawn-board-row ${r.you ? 'you' : ''}">
+            <span class="bk">#${r.rank}</span>
+            <span>${r.name}${r.room ? ' · ' + r.room + '室' : ''}</span>
+            <b>${r.kills}</b>
+          </div>`).join('');
+        boardEl.innerHTML = `<div class="dawn-board">
+          <h4>${settle.killBoard.area} · 击杀榜</h4>
+          ${rows}
+          <p class="dawn-board-note">今夜击杀伪人奖励 ${D.ECONOMY.rewards.killImpostor} 金币 · 榜单将在明日房主群公布</p>
+        </div>`;
+      } else {
+        boardEl.innerHTML = '';
+      }
+    }
+
     /* 复盘：每位访客的真相 */
     const recap = st.visitors.map(v => {
       const truth = v.isImpostor ? '<span class="rz">伪人</span>' : '人类';
       const lines = KN.explain(st, v);
+      const who = v.pair ? '他们' : (v.she ? '她' : '他');
       return `<div class="recap-item">
-        <div><span class="who">${v.name}</span> · ${v.tag.name} —— ${v.she ? '她' : '他'}是 ${truth}</div>
+        <div><span class="who">${v.name}</span> · ${v.tag.name} —— ${who}是 ${truth}</div>
         ${lines.length ? `<div style="margin-top:8px;font-size:19px;color:#8b8577;line-height:1.6">${lines.join('<br>')}</div>` : '<div style="margin-top:8px;font-size:19px;color:#56534a">没有任何可用的证据。你只能猜。</div>'}
       </div>`;
     }).join('');

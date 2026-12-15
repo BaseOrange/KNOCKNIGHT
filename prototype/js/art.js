@@ -196,6 +196,7 @@
     cold_skin: '手背有寒气',
     muddy_shoes: '鞋底沾着泥',
     shadow_wrong: '影子方向不对',
+    burn_black: '皮肤有烧伤黑块',
     has_wound: '身上有伤',
     uses_weapon: '藏着武器',
     stare_at_you: '视线钉在你身上',
@@ -208,7 +209,7 @@
     if (slot === 'face') return ['teeth_perfect', 'no_blink', 'copy_face'].filter(has);
     if (slot === 'hand') return ['nail_clean', 'cold_skin'].filter(has);
     if (slot === 'feet') return ['muddy_shoes', 'shadow_wrong'].filter(has);
-    if (slot === 'body') return ['has_wound', 'uses_weapon'].filter(has);
+    if (slot === 'body') return ['burn_black', 'has_wound', 'uses_weapon'].filter(has);
     if (slot === 'hall') {
       const list = ['hasCompanion', 'stare_at_you', 'mirror_delay'].filter(id => id === 'hasCompanion' ? v.hasCompanion : has(id));
       return list;
@@ -333,6 +334,30 @@
     }
 
     if (slot === 'body') {
+      if (has('burn_black')) {
+        const f = nid('burn');
+        parts.push(`
+<defs><filter id="${f}" x="-20%" y="-20%" width="140%" height="140%">
+  <feGaussianBlur stdDeviation="3"/></filter></defs>
+<g class="kn-burn">
+  <path d="M470 290 q80 -70 170 -34 q40 18 36 70 q-4 60 -54 96 q-48 36 -96 12 q-62 -30 -56 -144 Z"
+        fill="#1b120c" opacity=".92"/>
+  <path d="M520 300 q50 -28 96 4 q24 20 14 58 q-12 44 -56 64 q-36 16 -64 -8 q-30 -28 -12 -78 q8 -24 22 -40 Z"
+        fill="#2d1a10" opacity=".88"/>
+  <g filter="url(#${f})" fill="#6e2a1c" opacity=".6">
+    <path d="M500 320 q40 -24 78 -4 q26 14 48 -2 q20 54 -30 98 q-42 34 -82 6 q-34 -26 -14 -98 Z"/>
+  </g>
+  <g stroke="#6e2a1c" stroke-width="5" fill="none" opacity=".85" stroke-linecap="round">
+    <path d="M498 326 q36 26 64 10 q22 -12 46 10"/>
+    <path d="M528 384 q28 -18 56 4 q18 14 38 2"/>
+    <path d="M548 298 q18 20 10 48"/>
+  </g>
+  <g fill="#050403" opacity=".85">
+    <circle cx="514" cy="356" r="7"/><circle cx="580" cy="310" r="5"/>
+    <circle cx="610" cy="398" r="6"/><circle cx="558" cy="432" r="5"/>
+  </g>
+</g>`);
+      }
       if (has('has_wound')) {
         parts.push(`
 <g class="kn-wound">

@@ -32,6 +32,13 @@
       cleanShort: '身上：无伤'
     },
     {
+      id: 'burn_black', name: '烧伤或大面积黑块', weight: 55, unlockNight: 3, slot: 'body',
+      tell: '衣料掀开的地方，皮肤皱缩成一片焦黑，边缘泛着暗红，像被高温烤过之后又结了痂。',
+      short: '皮肤：烧伤黑块',
+      clean: '露出的皮肤都在，颜色正常，没有烧伤，也没有大面积黑块。',
+      cleanShort: '皮肤：无烧伤黑块'
+    },
+    {
       id: 'muddy_shoes', name: '鞋底有泥', weight: -15, unlockNight: 3, slot: 'feet',
       tell: '鞋帮上糊着干泥，裤脚卷到小腿，边缘磨得起毛——是走了一整夜路的人。',
       short: '鞋：泥、裤脚磨破',
@@ -99,7 +106,7 @@
     { id: 'face', name: '面部', cost: 0, hint: '牙齿 / 强光瞳孔' },
     { id: 'hand', name: '手部', cost: 0, hint: '指甲 / 体温' },
     { id: 'feet', name: '脚下', cost: 0, hint: '鞋 / 影子' },
-    { id: 'body', name: '全身', cost: 1, hint: '伤口 / 携带物' },
+    { id: 'body', name: '全身', cost: 1, hint: '伤口 / 烧伤黑块 / 携带物' },
     { id: 'hall', name: '走廊', cost: 1, hint: '同伴 / 视线' }
   ];
 
@@ -300,12 +307,217 @@
       { canon: 'zhongnian_funv' },
       { canon: 'hunhun' },
       { canon: 'zhongyuqin' }
+    ],
+    3: [
+      {
+        script: {
+          id: 'n3_smiler', name: '咧嘴的男人',
+          tag: {
+            id: 'smiler', name: '咧嘴的男人', title: '一直在笑', voice: '热情、过头',
+            line: '你好啊！外面太可怕了，让我进去吧。', art: 'npc/schoolboy.png'
+          },
+          she: false, isImpostor: true,
+          features: ['teeth_perfect', 'pinpoint_pupils'],
+          role: '第一波 · 伪人',
+          bio: '他站在门外，一直咧着嘴笑。牙齿白得整齐，手却在往门锁上摸。',
+          quote: '你开开门，我进去慢慢跟你说。',
+          clues: {
+            face: [
+              {
+                featureId: 'teeth_perfect',
+                text: '他咧嘴一笑，牙齿排列得异常整齐，灯光一照白得反光。',
+                short: '牙齿：异常整齐反光', tone: 'warn'
+              },
+              {
+                featureId: 'pinpoint_pupils',
+                text: '手电扫过去，他双眼血红，瞳孔骤然缩成两个针尖。',
+                short: '强光：瞳孔缩成针尖', tone: 'warn'
+              }
+            ],
+            hall: {
+              text: '你低头找门链的工夫，他的手指已经搭上了门锁，脸上的笑一点没变。',
+              short: '动作：伸手摸门锁', tone: 'warn'
+            }
+          },
+          answers: {
+            origin: '楼下过来的，外面全是那种东西！',
+            seen: '它们跑得可快了，我差点没躲开。',
+            alone: '就我一个，我胆子小。',
+            ate: '没吃，饿得前胸贴后背。',
+            name: '你就叫我老李吧。'
+          },
+          openText: '门刚开一条缝，他就挤了进来，脸上的笑没有变，眼睛却始终盯着你手里的枪。',
+          rejectText: '你把门链扣回去。他还在笑，手指在你门锁上停了一下才缩回去。',
+          shootText: '枪响。它眉心炸开一个洞，却没有立刻倒下，只是歪着头，还在笑。几秒后，黑白色的液体从创口里淌下来。'
+        }
+      },
+      {
+        script: {
+          id: 'n3_burned_worker', name: '焦黑的工人',
+          tag: {
+            id: 'burned_worker', name: '焦黑的工人', title: '工地架子工', voice: '哑、急',
+            line: '让我进去……我身上不碍事，真不碍事。', art: 'npc/worker.png'
+          },
+          she: false, isImpostor: true,
+          features: ['burn_black'],
+          role: '第二波 · 伪人',
+          bio: '他抬手挡了挡脸，袖口滑下去，露出一片焦黑的皮肤。',
+          quote: '别看……烧的，都是烧的。',
+          clues: {
+            body: {
+              featureId: 'burn_black',
+              text: '袖口滑下去，小臂到锁骨糊成一片焦黑，皮肤像烧裂的树皮，边缘还渗着暗红的组织液。',
+              short: '皮肤：大片烧伤黑块', tone: 'warn'
+            }
+          },
+          answers: {
+            origin: '七号厂房逃出来的，那边全烧了。',
+            seen: '火，全是火，还有人往火里走。',
+            alone: '一个人，就我一个。',
+            injure: '没伤，就是脏了点。'
+          },
+          openText: '他低着头侧身进来，身上的焦味一下子塞满了整间屋子。',
+          rejectText: '你关上门。他贴上门板，哑着嗓子又求了两句，才慢慢走开。',
+          shootText: '枪响。它胸前绽开一个焦黑的洞，没有红血，只有粘稠的黑白液体沿着衣角往下滴。'
+        }
+      },
+      {
+        script: {
+          id: 'n3_burned_woman', name: '烧伤的女人',
+          tag: {
+            id: 'burned_woman', name: '烧伤的女人', title: '披着旧外套', voice: '轻、发抖',
+            line: '求求你……我后面还有东西在追。', art: 'npc/nurse.png'
+          },
+          she: true, isImpostor: true,
+          features: ['burn_black', 'pinpoint_pupils'],
+          role: '第三波 · 伪人',
+          bio: '外套领口下缠着发黑的纱布，她说那是烧伤。',
+          quote: '我不占地方，让我躲一下就好。',
+          clues: {
+            face: {
+              featureId: 'pinpoint_pupils',
+              text: '光扫过她的脸，瞳孔缩成针尖，牙齿却泛黄不齐，像是普通人的牙。',
+              short: '强光：瞳孔缩成针尖', tone: 'warn'
+            },
+            body: {
+              featureId: 'burn_black',
+              text: '纱布下面没有药味。大片焦黑的皮肤一直爬到肩头，边缘裂开却没有渗血。',
+              short: '皮肤：大片烧伤黑块', tone: 'warn'
+            }
+          },
+          answers: {
+            origin: '食堂后门，那边塌了。',
+            seen: '有人蹲在路边啃东西，我不敢看第二眼。',
+            alone: '我一个人。',
+            injure: '腿上有点烧伤，不严重。'
+          },
+          openText: '她低着头走进来，旧外套拖过门槛，留下一点灰色的灰。',
+          rejectText: '你关上门。她在门外咳了两声，那声音干得像纸。',
+          shootText: '枪响。她向后仰倒，创口里没有鲜血，黑白色液体慢慢浸透了旧外套。'
+        }
+      },
+      {
+        script: {
+          id: 'n3_sneak', name: '压低帽檐的人',
+          tag: {
+            id: 'sneak', name: '压低帽檐的人', title: '外卖员打扮', voice: '低、急促',
+            line: '别出声，开门，让我进去。', art: 'npc/delivery.png'
+          },
+          she: false, isImpostor: true,
+          features: ['burn_black'],
+          role: '第四波 · 伪人',
+          bio: '帽檐压得很低，像是不想让人看清脸。手背上的皮肤却藏着黑块。',
+          quote: '快一点，别让它们看见。',
+          clues: {
+            body: {
+              featureId: 'burn_black',
+              text: '他伸手推门时，袖口露出的手背全是炭黑色的裂纹，一直蔓延到小臂。',
+              short: '手背：炭黑色烧伤', tone: 'warn'
+            },
+            hall: {
+              text: '他贴着门框站着，帽檐下的视线却越过你，往屋里扫了一圈。',
+              short: '走廊：往屋里扫视', tone: 'warn'
+            }
+          },
+          answers: {
+            origin: '地下车库。',
+            seen: '没什么，都死了。',
+            alone: '嗯。',
+            ate: '没吃。'
+          },
+          openText: '他进门时没有脱帽，反手把门带上，帽檐下露出一点焦黑的皮肤。',
+          rejectText: '你关上门。门外安静了几秒，随后传来指甲刮过门板的声音。',
+          shootText: '枪响。帽檐下的人形晃了一下，黑白液体从衣领里涌出来，淌到门槛上。'
+        }
+      },
+      {
+        script: {
+          id: 'n3_couple', name: '田构与于静香',
+          tag: {
+            id: 'young_couple', name: '年轻情侣', title: '两个人，互相扶着', voice: '紧张、疲惫',
+            line: '我们两个一起……能让我们进去吗？', art: 'npc/couple.png'
+          },
+          she: false, isImpostor: false,
+          features: [],
+          role: '第五波 · 一对真人',
+          bio: '官方说今晚有五名访客，门外却站着第六个人。田构和于静香都二十出头，一路互相扶着逃过来。',
+          quote: '别丢下她，要检查就检查我们两个。',
+          pair: {
+            members: [
+              { name: '田构', tag: '年轻情侣', role: '年轻情侣 · 真人', bio: '二十出头，牙被烟熏得发黄，眼睛哭得红肿。', quote: '别丢下她。' },
+              { name: '于静香', tag: '年轻情侣', role: '年轻情侣 · 真人', bio: '二十出头，后背有一块从小到大的黑斑。', quote: '我后背那个是胎记。' }
+            ]
+          },
+          clues: {
+            face: [
+              {
+                text: '田构的牙被烟熏得发黄，于静香的牙略白但排列不齐。两个人都通过了牙口检查。',
+                short: '牙齿：田构发黄，于静香不齐', tone: 'neutral'
+              },
+              {
+                text: '强光下，两个人的瞳孔都正常收缩，边缘仍是圆的。',
+                short: '强光：两人瞳孔正常', tone: 'good'
+              }
+            ],
+            body: {
+              text: '于静香后背有一块巴掌大的黑斑，边缘很整齐。她说是从小到大的胎记，六岁做过激光。',
+              short: '黑斑：于静香说是胎记', tone: 'neutral'
+            }
+          },
+          answers: {
+            origin: '从二号楼过来的，我们俩一直躲在一块。',
+            seen: '街上全是兵，我们绕后巷过来的。',
+            alone: '不是一个人……我们两个。',
+            ate: '分了一包饼干，最后半块给她了。',
+            injure: '没伤，就是吓坏了。',
+            time: '不知道，大概三点了。',
+            knows: '不认识。',
+            name: '我叫田构，她叫于静香。'
+          },
+          openText: '门开了。田构先把于静香让进来，自己才侧身进门，反手把门带上。两个人都靠着墙，手一直没松开。',
+          rejectText: '你关上门。门外安静了一会儿，两个人的脚步声慢慢远了。',
+          shootText: '枪响。田构挡在于静香身前倒下去，血是鲜红的。于静香尖叫着跪下来，把他抱在怀里。'
+        }
+      }
     ]
   };
 
   const CANON_NOTES = {
     1: '原著第 1 夜：纪瑶瑶先到，随后“苏小雅”来敲门。牙口检查暴露了后者——她不是人。',
-    2: '原著第 2 夜：官方改口——牙齿会骗人，强光下的针尖瞳孔才是新线索。三位访客依次是中年女伪人、金链混混（真人）、钟语琴（真人）。原著里混混流的是红血；钟语琴拒绝留宿后离开，只有纪瑶瑶留在屋内。'
+    2: '原著第 2 夜：官方改口——牙齿会骗人，强光下的针尖瞳孔才是新线索。三位访客依次是中年女伪人、金链混混（真人）、钟语琴（真人）。原著里混混流的是红血；钟语琴拒绝留宿后离开，只有纪瑶瑶留在屋内。',
+    3: '原著第 17–20 章：官方宣布从今夜起处决一名伪人奖励 10 金币，并将在次日房主群公布区域击杀榜；除伪应急部队进入各区域。新线索是“烧伤或大面积黑块”。五波访客中前四位都是伪人：第一个咧嘴笑的男人牙齿异常整齐、瞳孔呈针尖，随后三名伪人身上都带着烧伤黑块。第五波是一对情侣田构、于静香：官方说五人，门外却有六个人。两人牙齿和瞳孔都像正常人，于静香背后的黑斑是胎记。'
+  };
+
+  /* 区域击杀榜：第 3 夜起在结算时生成，玩家会进入同一张榜单 */
+  const KILL_BOARD = {
+    area: 'C区',
+    rivals: [
+      { name: '马俊明', room: '603', kills: 5 },
+      { name: '李凡', room: '716', kills: 4 },
+      { name: '丁岩', room: '317', kills: 2 },
+      { name: '赵铁柱', room: '207', kills: 1 },
+      { name: '邓俊', room: '514', kills: 1 }
+    ]
   };
 
   /* -------------------------------------------------------------- 地点素材 */
@@ -347,6 +559,13 @@
       text: '18:00 官方播报：今晚将有 3 位客人。\n官方补充：狡猾的伪人会拔牙或染色，牙齿不再可靠。\n新特征：伪人在强光照射下，瞳孔会收缩成针尖状；请与牙齿线索组合验证。',
       warn: '必须确保屋内有房主以外的幸存者过夜，否则它们会破门。',
       holdMs: 5200
+    },
+    3: {
+      featureId: 'burn_black',
+      truthful: true,
+      text: '18:00 官方播报：从今日起，处决想要混入房间的伪人，每名奖励 10 金币；各区域的击杀榜将于明日房主群公布。\n除伪应急部队将进入各区域搜查，请所有房主配合，违抗者将受罚。\n新特征：有些伪人替代了被高温烧死的人类，身上会出现烧伤或大面积黑块。\n官方通知：今晚将有 5 名来访者。',
+      warn: '记住：播报说 5 名，不代表门外的“人”只有 5 个。',
+      holdMs: 8000
     }
   };
 
@@ -354,7 +573,7 @@
   const NIGHTS = [
     { night: 1, visitors: 2, impostorRate: 0.50, accuracy: null, teach: '牙齿', event: null },
     { night: 2, visitors: 3, impostorRate: 0.33, accuracy: null, teach: '牙齿会骗人 · 强光下针尖瞳孔', event: null },
-    { night: 3, visitors: 2, impostorRate: 0.40, accuracy: 0.90, teach: '食物压力', event: null },
+    { night: 3, visitors: 5, impostorRate: 0.85, accuracy: null, teach: '烧伤黑块 · 击杀奖励 10', event: null },
     { night: 4, visitors: 3, impostorRate: 0.45, accuracy: 0.80, teach: '可能要开枪', event: null },
     { night: 5, visitors: 3, impostorRate: 0.50, accuracy: 0.80, teach: '床位不足', event: null },
     { night: 6, visitors: 4, impostorRate: 0.55, accuracy: 0.70, teach: '屋内混入伪人', event: 'night_kill' },
@@ -396,7 +615,7 @@
   /* ---------------------------------------------------------------- 经济锚 */
   const ECONOMY = {
     start: { gold: 0, food: 24, capacity: 4, occupants: 1, reputation: 50, doorLevel: 1 },
-    rewards: { shelterHuman: 10, killImpostor: 15, nightSurvive: 2 },
+    rewards: { shelterHuman: 10, killImpostor: 10, nightSurvive: 2 },
     costs: { foodPerPerson: 1, foodPrice: 1, doorRepairPer10: 5 },
     rep: { shelterHuman: 3, killImpostor: 5, rejectHuman: -5, killHuman: -30, timeout: -2, min: 0, max: 100 },
     penalty: { killHumanGold: -50, killHumanVisitorCut: 0.3, starveAccuracy: -0.15 },
@@ -423,6 +642,7 @@
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
+    KILL_BOARD,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, ECONOMY, TEXT
   };

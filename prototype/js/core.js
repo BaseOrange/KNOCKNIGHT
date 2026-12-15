@@ -57,7 +57,7 @@
       alert: 3,
       stats: { sheltered: 0, kills: 0, wrongKills: 0, decisions: 0, correct: 0, nightsSurvived: 0, rejected: 0, misjudge: 0 },
       memorial: [],
-      nightCfg: null, broadcast: null,
+      nightCfg: null, broadcast: null, killBoard: null,
       visitors: [], vi: 0,
       nightSheltered: 0, nightKilled: 0, nightWrong: 0,
       result: null, settle: null, over: null,
@@ -177,6 +177,44 @@
     return v;
   }
 
+  /* 主线脚本里的非登记角色：复用随机立绘，但按脚本固定台词、线索和人数 */
+  function makeScriptVisitor(st, cfg, c) {
+    const v = {
+      id: 'script_' + c.id + '_' + st.night,
+      name: c.name,
+      tag: Object.assign({}, c.tag),
+      she: c.she !== undefined ? c.she : true,
+      isImpostor: !!c.isImpostor,
+      features: Array.isArray(c.features) ? c.features.slice() : [],
+      revealed: [],
+      asked: [],
+      answers: {},
+      seenShort: {},
+      conflict: null,
+      suspicion: 0,
+      note: '',
+      canon: null,
+      canonArt: null,
+      role: c.role || '',
+      bio: c.bio || '',
+      quote: c.quote || '',
+      threat: !!c.threat,
+      job: c.job || '',
+      survivorType: c.survivorType || '',
+      openText: c.openText || '',
+      rejectText: c.rejectText || '',
+      shootText: c.shootText || '',
+      leavesOnReject: !!c.leavesOnReject,
+      hasCompanion: false,
+      clues: c.clues || null,
+      pair: c.pair || null
+    };
+    buildAnswers(st, v, cfg);
+    if (c.answers) Object.keys(c.answers).forEach(q => { v.answers[q] = { text: c.answers[q] }; });
+    v.suspicion = scoreOf(st, v);
+    return v;
+  }
+
   /* ------------------------------------------------------------ 对话生成 */
   function buildAnswers(st, v, cfg) {
     const origin = pick(st, D.PLACES);
@@ -278,6 +316,11 @@
     st.vi = -1;
     if (script) {
       script.forEach(entry => {
+        if (entry && entry.script) {
+          st.vi = st.visitors.length;
+          st.visitors.push(makeScriptVisitor(st, cfg, entry.script));
+          return;
+        }
         const cid = typeof entry === 'string' ? entry : entry.canon;
         const c = D.CANON.find(x => x.id === cid);
         if (c) {
@@ -346,7 +389,7 @@
     const isHit = v.features.some(id => F[id] && F[id].slot === slotId);
 
     const canon = v.canon ? D.CANON.find(c => c.id === v.canon) : null;
-    const custom = canon && canon.clues && canon.clues[slotId];
+    const custom = (v.clues && v.clues[slotId]) || (canon && canon.clues && canon.clues[slotId]);
     const visible = v.features.filter(id => F[id] && F[id].slot === slotId);
     if (custom) {
       const list = Array.isArray(custom) ? custom : [custom];
@@ -433,13 +476,14 @@
       if (st.ammo <= 0) return { ok: false, reason: '没有子弹了' };
       st.ammo -= 1;
       if (v.isImpostor) {
-        st.gold += D.ECONOMY.rewards.killImpostor;
+        const killReward = st.night >= 3 ? D.ECONOMY.rewards.killImpostor : 0;
+        st.gold += killReward;
         st.reputation = clamp(st.reputation + 5, 0, 100);
         st.stats.kills += 1;
         st.nightKilled += 1;
         st.stats.correct += 1;
         res.text = v.shootText || D.TEXT.shootImpostor;
-        res.delta = { gold: +15, rep: +5 };
+        res.delta = { gold: killReward, rep: +5 };
         const loot = pick(st, ['子弹 ×2', '木板 ×3', '零件 ×1']);
         res.loot = loot;
         track(st, 'decision', { action, truth: 'impostor', correct: true });
@@ -466,21 +510,27 @@
         res.delta = { rep: 0 };
         track(st, 'decision', { action, truth: 'impostor', correct: false });
       } else {
-        st.house.humans.push({
-          name: v.name, tag: v.tag.name, loyalty: 100,
-          canon: v.canon || null, role: v.role || '', bio: v.bio || '', quote: v.quote || '',
-          job: v.job || '', survivorType: v.survivorType || '', threat: !!v.threat
+        const entrants = (v.pair && Array.isArray(v.pair.members) && v.pair.members.length)
+          ? v.pair.members
+          : [v];
+        entrants.forEach(p => {
+          st.house.humans.push({
+            name: p.name, tag: p.tag || v.tag.name, loyalty: 100,
+            canon: v.canon || null, role: p.role || v.role || '', bio: p.bio || v.bio || '', quote: p.quote || v.quote || '',
+            job: v.job || '', survivorType: v.survivorType || '', threat: !!p.threat
+          });
         });
-        st.nightSheltered += 1;
-        st.stats.sheltered += 1;
+        st.nightSheltered += entrants.length;
+        st.stats.sheltered += entrants.length;
         st.stats.correct += 1;
-        st.gold += D.ECONOMY.rewards.shelterHuman;
+        const shelterGold = D.ECONOMY.rewards.shelterHuman * entrants.length;
+        st.gold += shelterGold;
         const over = st.house.humans.length > st.beds.capacity;
         st.reputation = clamp(st.reputation + (over ? 1 : D.ECONOMY.rep.shelterHuman), 0, 100);
         const openBase = v.openText || D.TEXT.openHuman;
-        res.text = over ? openBase + '\n床位不够了，他只能睡在地上。' : openBase;
-        res.delta = { gold: +10, rep: over ? +1 : +3 };
-        track(st, 'decision', { action, truth: 'human', correct: true, over });
+        res.text = over ? openBase + (entrants.length > 1 ? '\n床位不够了，他们只能挤在地上。' : '\n床位不够了，他只能睡在地上。') : openBase;
+        res.delta = { gold: shelterGold, rep: over ? +1 : +3 };
+        track(st, 'decision', { action, truth: 'human', correct: true, over, entrants: entrants.length });
       }
     } else if (action === 'reject') {
       st.stats.rejected += 1;
@@ -551,6 +601,8 @@
       if (v.verdict !== 'open') return;
       if (v.isImpostor) {
         ev.push({ type: 'in', text: `${v.name}进门时低着头，在门槛上蹭了两下鞋。${TA}没脱鞋，也没看你。` });
+      } else if (v.pair && v.pair.members) {
+        ev.push({ type: 'in', text: `${v.name}进来后靠着墙坐下，两个人一直攥着彼此的手，谁也没松开。` });
       } else {
         ev.push({ type: 'in', text: `${v.name}进来就靠着墙坐下了，一直在发抖。${TA}把口袋里最后半包饼干放在桌上。` });
       }
@@ -592,6 +644,17 @@
   }
 
   /* ---------------------------------------------------------------- 结算 */
+  function makeKillBoard(st) {
+    const rows = (D.KILL_BOARD ? D.KILL_BOARD.rivals : []).map(r => Object.assign({}, r));
+    rows.push({ name: '林川（你）', room: '404', kills: st.stats.kills, you: true });
+    rows.sort((a, b) => (b.kills - a.kills) || (Number(!!b.you) - Number(!!a.you)));
+    return {
+      area: (D.KILL_BOARD && D.KILL_BOARD.area) || 'C区',
+      night: st.night,
+      rows: rows.map((r, i) => Object.assign({ rank: i + 1 }, r))
+    };
+  }
+
   function finishNight(st) {
     st.phase = 'settle';
     const events = midnight(st);
@@ -602,10 +665,12 @@
     st.food -= foodCost;
 
     const shelterGold = st.nightSheltered * D.ECONOMY.rewards.shelterHuman;
-    const killGold = st.nightKilled * D.ECONOMY.rewards.killImpostor;
+    const killGold = (st.night >= 3 ? st.nightKilled : 0) * D.ECONOMY.rewards.killImpostor;
     const survive = D.ECONOMY.rewards.nightSurvive;
     st.gold += survive;
     st.stats.nightsSurvived += 1;
+    const killBoard = st.night >= 3 ? makeKillBoard(st) : null;
+    st.killBoard = killBoard;
 
     const total = st.stats.decisions || 1;
     const correctRate = st.stats.correct / total;
@@ -616,12 +681,14 @@
       killed: st.nightKilled,
       wrong: st.nightWrong,
       gold: shelterGold + killGold + survive,
+      killGold,
       food: -foodCost,
       humans, imps: st.house.impostors,
       foodLeft: st.food,
       correctRate,
       events,
-      over: st.over
+      over: st.over,
+      killBoard
     };
     st.settle = settle;
     settle.starving = st.food < 0;
@@ -641,7 +708,12 @@
     const lines = [];
     const acted = { open: '你开了门', reject: '你没开门', shoot: '你开了枪' }[v.verdict] || '你没来得及决定';
     const TA = v.she ? '她' : '他';
-    lines.push(`${acted}。${TA}${v.isImpostor ? '确实是伪人' : '是个人'}。`);
+    if (v.pair && v.pair.members) {
+      const names = v.pair.members.map(m => m.name).join('、');
+      lines.push(`${acted}。门外是两个人：${names}。${v.isImpostor ? '他们确实是伪人' : '他们都是真人'}。`);
+    } else {
+      lines.push(`${acted}。${TA}${v.isImpostor ? '确实是伪人' : '是个人'}。`);
+    }
     if (v.threat) lines.push('他流的是红血——是真人；但他先威胁了你。');
     if (v.seen && v.seen.length) lines.push('你注意到的：' + v.seen.slice(0, 4).map(function (t) { return t.replace('：', ' '); }).join('；') + '。');
     else lines.push('你什么都没看清，就做了决定。');

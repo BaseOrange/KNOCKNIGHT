@@ -10,7 +10,8 @@
   },
   "rewards": {
     "shelterHuman": 10,
-    "killImpostor": 15,
+    "killImpostor": 10,
+    "killImpostorFromNight": 3,
     "nightSurvive": 2,
     "lootOnKill": [
       { "id": "ammo",   "weight": 50, "amount": [1, 3] },
