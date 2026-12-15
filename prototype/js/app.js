@@ -5,7 +5,13 @@
   const D = window.KNDATA;
   const KN = window.KN;
   const Art = window.KNArt;
-  const SFX = window.KNSFX;
+  const SFX = window.KNSFX || {
+    init() { return null; },
+    play() {},
+    toggle() { return false; },
+    ambience() {},
+    isEnabled() { return false; }
+  };
   const SAVE_KEY = 'knocknight.save.v1';
 
   const el = id => document.getElementById(id);
@@ -27,7 +33,7 @@
 
   /* ------------------------------------------------------------------ 缩放 */
   function fit() {
-    const s = Math.min(window.innerWidth / 750, window.innerHeight / 1334);
+    const s = Math.min(window.innerWidth / 1600, window.innerHeight / 900);
     document.documentElement.style.setProperty('--s', String(s));
   }
   window.addEventListener('resize', fit);
@@ -101,6 +107,43 @@
     qs('.door-bar').classList.toggle('low', pct < 34);
     const dl = D.DOORS.find(d => d.level === st.door.level);
     el('door-label').textContent = dl.name + ' ' + Math.max(0, Math.round(st.door.hp)) + '/' + st.door.max;
+    renderResidents();
+  }
+
+  /* --------------------------------------------------------- 屋里的人 */
+  function renderResidents() {
+    const list = el('resident-list');
+    if (!list || !st) return;
+    const humans = st.house.humans || [];
+    el('resident-count').textContent = humans.length + ' 人';
+    list.innerHTML = humans.map(h => {
+      const canon = h.canon ? D.CANON.find(c => c.id === h.canon) : null;
+      if (canon) {
+        return `<button class="resident canon" data-canon="${canon.id}" title="查看档案">
+          <span class="res-thumb">${Art.npcPortrait(canon.id)}<img src="assets/art/npc/canon-${canon.id}.png" alt="" onerror="this.style.display='none'"></span>
+          <span class="res-info"><b>${h.name}</b><small>${canon.role}</small></span>
+        </button>`;
+      }
+      return `<div class="resident">
+        <span class="res-dot"></span>
+        <span class="res-info"><b>${h.name}</b><small>${h.tag || '屋内住户'}</small></span>
+      </div>`;
+    }).join('');
+  }
+
+  function openResidentModal(canonId) {
+    const c = D.CANON.find(x => x.id === canonId);
+    if (!c) return;
+    el('rm-art').innerHTML = Art.npcPortrait(c.id) + `<img src="assets/art/npc/canon-${c.id}.png" alt="${c.name}" onerror="this.style.display='none'">`;
+    el('rm-name').textContent = c.name;
+    el('rm-role').textContent = c.role;
+    el('rm-bio').textContent = c.bio;
+    el('rm-quote').textContent = '「' + c.quote + '」';
+    el('resident-modal').classList.add('on');
+  }
+
+  function closeResidentModal() {
+    el('resident-modal').classList.remove('on');
   }
 
   function renderDots() {
@@ -196,6 +239,7 @@
 
     el('vc-name').textContent = v.name;
     el('vc-tag').textContent = v.tag.name;
+    if (v.canon) el('vc-tag').textContent = v.tag.name + ' · 原著';
     el('vc-sub').textContent = '门外 · 第 ' + (st.vi + 1) + ' 位 / 共 ' + st.visitors.length + ' 位';
 
     el('speech-who').textContent = v.tag.name;
@@ -636,16 +680,27 @@
       if (item) onBuy(item.dataset.buy);
     });
 
+    el('resident-list').addEventListener('click', e => {
+      const b = e.target.closest('[data-canon]');
+      if (b) openResidentModal(b.dataset.canon);
+    });
+    el('rm-close').addEventListener('click', closeResidentModal);
+    el('resident-modal').addEventListener('click', e => {
+      if (e.target === el('resident-modal')) closeResidentModal();
+    });
+
     document.addEventListener('keydown', e => {
       if (!st || !el('screen-night').classList.contains('active')) return;
       if (e.key === '1') onObserve('face');
       if (e.key === '2') onObserve('hand');
       if (e.key === '3') onObserve('feet');
-      if (e.key === '4') onObserve('hall');
+      if (e.key === '4') onObserve('body');
+      if (e.key === '5') onObserve('hall');
       if (e.key === 'q') openSheet();
       if (e.key === 'a') onDecide('open');
       if (e.key === 'r') onDecide('reject');
       if (e.key === 's') onDecide('shoot');
+      if (e.key === 'Escape') { closeSheet(); closeResidentModal(); }
     });
   }
 

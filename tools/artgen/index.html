@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{display:block}</style></head>
+<body><canvas id="cv"></canvas>
+<script src="field.js"></script>
+<script src="scenes.js"></script>
+<script>
+window.ART = {
+  render: function (name, over) {
+    var sc = window.ART_SCENES[name]; if (!sc) throw new Error('no scene ' + name);
+    var w = (over && over.w) || sc.w, h = (over && over.h) || sc.h;
+    var field = ArtField.buildField(w, h, sc.build(over && over.v), sc.base);
+    var img = ArtField.shade(w, h, field, Object.assign({}, sc.light, (over && over.light) || {}));
+    var cv = document.getElementById('cv');
+    cv.width = w; cv.height = h;
+    var ctx = cv.getContext('2d');
+    var id = ctx.createImageData(w, h);
+    id.data.set(img);
+    ctx.putImageData(id, 0, 0);
+    return cv.toDataURL('image/png');
+  }
+};
+</script></body></html>

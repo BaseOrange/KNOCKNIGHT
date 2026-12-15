@@ -22,3 +22,10 @@ npm-debug.log*
 
 # 原型截图产物（node test/shoot.cjs 可重新生成）
 .shots/
+
+# python
+__pycache__/
+*.pyc
+
+# AI 生图原始缓存（成品插图已提交在 prototype/assets/art）
+tools/ai-art/raw/

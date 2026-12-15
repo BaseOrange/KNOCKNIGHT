@@ -110,23 +110,63 @@
 
   /* ---------------------------------------------------------------- 访客档 */
   const TAGS = [
-    { id: 'schoolgirl', name: '女学生', title: '大三，文科', voice: '发抖、礼貌', line: '求求你……让我进去，外面有东西。' },
-    { id: 'schoolboy', name: '男学生', title: '大二，体育生', voice: '急、喘', line: '兄弟，开个门，我腿软了。' },
-    { id: 'delivery', name: '外卖员', title: '跑单的', voice: '客气、疲惫', line: '还有单没送完……能不能先躲一下。' },
-    { id: 'guard', name: '保安', title: '本楼夜班', voice: '沉、带命令感', line: '我是这栋楼的保安，让我进去。' },
-    { id: 'nurse', name: '护士', title: '二院急诊', voice: '冷静、快', line: '有伤员吗？我带了绷带。' },
-    { id: 'cook', name: '食堂阿姨', title: '三楼食堂', voice: '热络、大嗓门', line: '小同学，阿姨给你带了两个馒头。' },
-    { id: 'worker', name: '工人', title: '工地架子工', voice: '粗、闷', line: '开门吧，我这儿有撬棍，能帮你顶门。' },
-    { id: 'oldman', name: '老人', title: '退休教师', voice: '慢、重复', line: '孩子……我走不动了。' },
-    { id: 'kid', name: '小孩', title: '看着七八岁', voice: '低、几乎没有起伏', line: '哥哥，我妈妈在楼下等我。' },
-    { id: 'believer', name: '教徒', title: '自称「听道的」', voice: '平静得过分', line: '门会开的。它在等你开门。' },
-    { id: 'couple', name: '情侣', title: '自称和对象走散了', voice: '哭腔', line: '我男朋友还在楼下……求你让我先进去。' },
-    { id: 'landlord', name: '房东', title: '隔壁号楼业主', voice: '焦躁、要面子', line: '我租出去的房子，我总得躲一躲吧？' }
+    { id: 'schoolgirl', name: '女学生', title: '大三，文科', voice: '发抖、礼貌', line: '求求你……让我进去，外面有东西。', art: 'npc/schoolgirl.png' },
+    { id: 'schoolboy', name: '男学生', title: '大二，体育生', voice: '急、喘', line: '兄弟，开个门，我腿软了。', art: 'npc/schoolboy.png' },
+    { id: 'delivery', name: '外卖员', title: '跑单的', voice: '客气、疲惫', line: '还有单没送完……能不能先躲一下。', art: 'npc/delivery.png' },
+    { id: 'guard', name: '保安', title: '本楼夜班', voice: '沉、带命令感', line: '我是这栋楼的保安，让我进去。', art: 'npc/guard.png' },
+    { id: 'nurse', name: '护士', title: '二院急诊', voice: '冷静、快', line: '有伤员吗？我带了绷带。', art: 'npc/nurse.png' },
+    { id: 'cook', name: '食堂阿姨', title: '三楼食堂', voice: '热络、大嗓门', line: '小同学，阿姨给你带了两个馒头。', art: 'npc/cook.png' },
+    { id: 'worker', name: '工人', title: '工地架子工', voice: '粗、闷', line: '开门吧，我这儿有撬棍，能帮你顶门。', art: 'npc/worker.png' },
+    { id: 'oldman', name: '老人', title: '退休教师', voice: '慢、重复', line: '孩子……我走不动了。', art: 'npc/oldman.png' },
+    { id: 'kid', name: '小孩', title: '看着七八岁', voice: '低、几乎没有起伏', line: '哥哥，我妈妈在楼下等我。', art: 'npc/kid.png' },
+    { id: 'believer', name: '教徒', title: '自称「听道的」', voice: '平静得过分', line: '门会开的。它在等你开门。', art: 'npc/believer.png' },
+    { id: 'couple', name: '情侣', title: '自称和对象走散了', voice: '哭腔', line: '我男朋友还在楼下……求你让我先进去。', art: 'npc/couple.png' },
+    { id: 'landlord', name: '房东', title: '隔壁号楼业主', voice: '焦躁、要面子', line: '我租出去的房子，我总得躲一躲吧？', art: 'npc/landlord.png' }
   ];
 
   const NAMES_M = ['陈默', '李巍', '王磊', '周衡', '赵岩', '孙野', '吴桐', '郑凯'];
   const NAMES_F = ['林小满', '苏晴', '何瑶', '许清清', '叶薇', '唐棠', '沈书', '白露'];
   const NAMES_X = ['阿杰', '小北', '老周', '阿康', '小雨', '小满'];
+
+  /* ------------------------------------------------------------ 原著角色 */
+  const CANON = [
+    {
+      id: 'jiyaoyao', name: '纪瑶瑶', night: 1,
+      tag: { id: 'schoolgirl', name: '女学生', title: '大三，文科', voice: '发抖、礼貌', line: '……求求你，让我进去。外面有东西。' },
+      role: '校花 · 第一夜的白裙女生',
+      bio: '穿着一条白裙，站在门外的时候手抖得厉害。她说是从教学楼一路躲过来的，鞋跟早就断了。',
+      quote: '如果是你，你会开门吗？',
+      isImpostor: false,
+      answers: { origin: '教学楼那边……我从三楼一直跑下来的。', alone: '我、我本来是和朋友一起的，后来走散了。' }
+    },
+    {
+      id: 'suxiaoya', name: '苏小雅', night: 2,
+      tag: { id: 'schoolgirl', name: '女学生', title: '纪瑶瑶的闺蜜', voice: '轻、一直在道歉', line: '我是小雅，纪瑶瑶的朋友……她在里面吗？' },
+      role: '纪瑶瑶的闺蜜',
+      bio: '纪瑶瑶最要好的朋友。她说话总是先道歉，手一直攥着衣角，像是在确认自己还站在这里。',
+      quote: '别把我看错。',
+      isImpostor: false,
+      answers: { origin: '宿舍楼东边，我躲在洗衣房里。', alone: '没有，我一个人。瑶瑶先走的。' }
+    },
+    {
+      id: 'zhongyuqin', name: '钟语琴', night: 3,
+      tag: { id: 'nurse', name: '医生', title: '医学博士', voice: '冷静、带一点酒气', line: '我是钟语琴，D 区来的。有伤员吗？' },
+      role: '医学博士 · 成熟的女人',
+      bio: '白大褂罩着深红衬衣，手里提着一只磨旧了的急救箱。她看人的眼神很稳，像在判断伤口有多深。',
+      quote: '活着的人，总得有人去治。',
+      isImpostor: false,
+      answers: { origin: 'D 区，实验室那边。', alone: '我习惯一个人走。' }
+    },
+    {
+      id: 'qinjiangxue', name: '秦江雪', night: 4,
+      tag: { id: 'guard', name: '幸存者', title: '精英幸存者', voice: '短、锐、不解释', line: '秦江雪。开门，我替你守住这个门。' },
+      role: '精英幸存者',
+      bio: '短发扎得很利落，深色外套上全是灰。她站姿像随时准备转身，手腕上有一道新缠的绷带。',
+      quote: '我不靠运气活到现在。',
+      isImpostor: false,
+      answers: { origin: '北面的封锁线外。', alone: '一个人就够了。' }
+    }
+  ];
 
   /* -------------------------------------------------------------- 地点素材 */
   const PLACES = ['一号楼', '二号楼', '三号楼', '四号楼', '五号楼', '南区车棚', '地下车库', '校门口便利店', '七号厂房', '老食堂'];
@@ -224,6 +264,7 @@
 
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
+    CANON,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, ECONOMY, TEXT
   };

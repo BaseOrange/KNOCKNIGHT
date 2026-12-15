@@ -11,7 +11,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const chrome = spawn(CHROME, [
   '--headless=new', `--remote-debugging-port=${PORT}`, '--user-data-dir=/tmp/knplay',
   '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--disable-crash-reporter',
-  '--window-size=750,1334', 'about:blank'
+  '--window-size=1600,900', 'about:blank'
 ], { stdio: ['ignore', 'ignore', 'ignore'] });
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -39,7 +39,7 @@ function check(name, cond, extra) {
 
   await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
   await send('Network.setCacheDisabled', { cacheDisabled: true });
-  await send('Emulation.setDeviceMetricsOverride', { width: 750, height: 1334, deviceScaleFactor: 1, mobile: true, touch: true });
+  await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false, touch: false });
   await send('Page.navigate', { url: URL });
   await sleep(1000);
 

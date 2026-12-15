@@ -48,6 +48,8 @@
       food: D.ECONOMY.start.food,
       reputation: D.ECONOMY.start.reputation,
       house: { humans: [{ name: '室友·小周', tag: '本屋住户', loyalty: 100 }], impostors: 0, killed: 0 },
+      canonRejected: [],
+      canonDead: [],
       door: { level: 1, hp: 10, max: 10 },
       beds: { level: 1, capacity: 4 },
       facilities: { kitchen: false, lighting: false, radio: false, clinic: false },
@@ -137,6 +139,27 @@
 
     visitor.suspicion = scoreOf(st, visitor);
     return visitor;
+  }
+
+  /* 原著固定访客：按夜登场，带专属立绘与人物小传 */
+  function makeCanonVisitor(st, cfg, c) {
+    const v = makeVisitor(st, cfg);
+    v.id = 'canon_' + c.id + '_' + st.night;
+    v.name = c.name;
+    v.tag = Object.assign({}, c.tag);
+    v.she = true;
+    v.isImpostor = false;
+    v.features = [];
+    v.canon = c.id;
+    v.role = c.role;
+    v.bio = c.bio;
+    v.quote = c.quote;
+    v.conflict = null;
+    v.hasCompanion = false;
+    buildAnswers(st, v, cfg);
+    if (c.answers) Object.keys(c.answers).forEach(q => { v.answers[q] = { text: c.answers[q] }; });
+    v.suspicion = scoreOf(st, v);
+    return v;
   }
 
   /* ------------------------------------------------------------ 对话生成 */
@@ -249,6 +272,13 @@
       }
       v.suspicion = scoreOf(st, v);
       st.visitors.push(v);
+    }
+    /* 原著角色：第 1–4 夜各安排一位，替换当晚第一位访客 */
+    const canon = D.CANON && D.CANON.find(c => c.night === st.night);
+    const canonClosed = canon && ((st.canonRejected || []).includes(canon.id) || (st.canonDead || []).includes(canon.id));
+    if (canon && !canonClosed && !st.house.humans.some(h => h.canon === canon.id)) {
+      st.vi = 0;
+      st.visitors[0] = makeCanonVisitor(st, cfg, canon);
     }
     st.vi = 0;
     st.phase = 'night';
@@ -397,7 +427,7 @@
         res.delta = { rep: 0 };
         track(st, 'decision', { action, truth: 'impostor', correct: false });
       } else {
-        st.house.humans.push({ name: v.name, tag: v.tag.name, loyalty: 100 });
+        st.house.humans.push({ name: v.name, tag: v.tag.name, loyalty: 100, canon: v.canon || null, role: v.role || '', bio: v.bio || '', quote: v.quote || '' });
         st.nightSheltered += 1;
         st.stats.sheltered += 1;
         st.stats.correct += 1;
@@ -410,6 +440,7 @@
       }
     } else if (action === 'reject') {
       st.stats.rejected += 1;
+      if (v.canon) (st.canonRejected = st.canonRejected || []).push(v.canon);
       if (v.isImpostor) {
         res.text = D.TEXT.rejectImpostor;
         res.delta = { rep: 0 };
@@ -418,6 +449,7 @@
       } else {
         st.reputation = clamp(st.reputation + D.ECONOMY.rep.rejectHuman, 0, 100);
         st.stats.misjudge += 1;
+        if (v.canon) (st.canonDead = st.canonDead || []).push(v.canon);
         let dead = chance(st, 0.3);
         if (dead) {
           st.stats.wrongKills += 0; /* 不算你杀，但记在账上 */

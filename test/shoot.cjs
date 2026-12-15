@@ -15,7 +15,7 @@ const chrome = spawn(CHROME, [
   `--remote-debugging-port=${PORT}`,
   '--user-data-dir=/tmp/knprofile-cdp',
   '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--disable-crash-reporter',
-  '--window-size=750,1334', '--force-device-scale-factor=1',
+  '--window-size=1600,900', '--force-device-scale-factor=1',
   'about:blank'
 ], { stdio: ['ignore', 'ignore', 'ignore'] });
 
@@ -51,7 +51,7 @@ async function main() {
 
   await send('Page.enable');
   await send('Runtime.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width: 750, height: 1334, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: URL });
   await sleep(1200);
   for (let i = 0; i < 30; i++) { if (await js(`typeof window.KN === 'object'`)) break; await sleep(200); }
