@@ -43,6 +43,7 @@
   const BUILDING = D.BUILDING || {
     floors: [{ floor: 1, name: '一层', cost: 0, unlockNight: 1, basis: '初始楼层' }]
   };
+  const EXPLORATION = D.EXPLORATION || { teamMax: 2, maps: [] };
 
   /* ------------------------------------------------------------------ 随机 */
   function rnd(st) {
@@ -72,6 +73,7 @@
     if (!h.room) h.room = 'main';
     if (!h.floor) h.floor = (st.building && st.building.current) || 1;
     if (typeof h.hurt !== 'number' || h.hurt < 0) h.hurt = 0;
+    if (h.away === undefined) h.away = false;
     return h;
   }
 
@@ -87,6 +89,11 @@
     st.house.humans.forEach(h => normalizeHuman(st, h));
     ensureDefense(st);
     return st.house.humans;
+  }
+
+  function presentHumans(st) {
+    if (!st || !st.house || !Array.isArray(st.house.humans)) return [];
+    return st.house.humans.filter(h => !h.away);
   }
 
   /* M3：记录已进屋的隐藏伪人；旧测试/旧存档只有数字时继续走原逻辑。 */
@@ -166,6 +173,7 @@
     ensureHumans(st);
     const h = st.house.humans.find(x => x.id === humanId);
     if (!h) return { ok: false, reason: '找不到这名住户' };
+    if (h.away) return { ok: false, reason: `${h.name}正在夜间探索，天亮前不能换房间` };
     const room = roomDef(roomId);
     if (!room) return { ok: false, reason: '没有这个房间' };
     if (!roomUnlocked(st, roomId)) return { ok: false, reason: `门耐久升到 Lv.${room.unlockDoorLevel || 5} 后解锁` };
@@ -356,6 +364,7 @@
     if (n > b.unlocked) return { ok: false, reason: `第 ${fd.unlockNight} 夜解锁${fd.name}` };
     const h = st.house.humans.find(x => x.id === humanId);
     if (!h) return { ok: false, reason: '找不到这名住户' };
+    if (h.away) return { ok: false, reason: `${h.name}正在夜间探索，天亮前不能迁移楼层` };
     const from = h.floor || 1;
     if (from === n) return { ok: false, reason: `${h.name}已经住在${fd.name}` };
     const targetCount = st.house.humans.filter(x => x !== h && (x.floor || 1) === n).length;
@@ -643,6 +652,8 @@
       turrets: [],
       turretNextId: 1,
       battle: null,
+      expedition: null,
+      lastExpedition: null,
       ammo: D.ECONOMY.ammo.shotgunPerNight,
       alert: 3,
       stats: { sheltered: 0, kills: 0, wrongKills: 0, decisions: 0, correct: 0, nightsSurvived: 0, rejected: 0, misjudge: 0, recruits: 0 },
@@ -894,6 +905,7 @@
     st.result = null;
     st.settle = null;
     st.battle = null;
+    st.lastExpedition = null;
     st.nightSheltered = 0;
     st.nightKilled = 0;
     st.nightWrong = 0;
@@ -1377,14 +1389,15 @@
   }
 
   function paleManForceEntry(st, pm, doorLoss) {
-    const others = st.house.humans.length;
+    const present = st.house.humans.filter(h => !h.away);
+    const others = present.length;
     if (doorLoss > 0) {
       st.door.hp = Math.max(0, st.door.hp - doorLoss);
       pm.loss.door = Math.min(doorLoss, pm.loss.door + doorLoss);
     }
     pm.forcedEntry = true;
     if (others > 0) {
-      const victim = st.house.humans[st.house.humans.length - 1];
+      const victim = present[present.length - 1];
       st.house.humans = st.house.humans.filter(h => h !== victim);
       pm.loss.humans = 1;
       pm.consequences.push(`失去住客：${victim.name}`);
@@ -1414,7 +1427,7 @@
     const mode = pm.mode || 'first';
 
     if (mode === 'first') {
-      const others = st.house.humans.length;
+      const others = st.house.humans.filter(h => !h.away).length;
       const hasOthers = others > 0;
 
       if (reason === 'yes' && hasOthers) {
@@ -1569,7 +1582,7 @@
   function makeEntityState(st, records) {
     ensureHumans(st);
     const suspects = [];
-    st.house.humans.forEach(h => {
+    st.house.humans.filter(h => !h.away).forEach(h => {
       suspects.push({
         id: 'human:' + h.id, kind: 'human', refId: h.id,
         name: h.name, tag: h.tag || '住客',
@@ -1674,7 +1687,7 @@
     const imp = impRecord || (st.house.impostorList || []).find(r => !r.killed) || null;
     const room = imp && imp.room ? imp.room : 'common';
     const floor = imp && imp.floor ? imp.floor : 1;
-    const onFloor = st.house.humans.filter(h => (h.floor || 1) === floor);
+    const onFloor = st.house.humans.filter(h => (h.floor || 1) === floor && !h.away);
     /* 同楼层同房间优先：伪人就在屋里，房间保护只挡同层其他房间的隔间伪人 */
     const sameRoom = onFloor.filter(h => h.room === room);
     if (sameRoom.length) return {
@@ -1701,7 +1714,7 @@
   function applyNightToxin(st, imps) {
     ensureRooms(st);
     const chanceVal = toxinChance(st);
-    const exposed = st.house.humans.filter(h => !roomProtected(st, h.room));
+    const exposed = st.house.humans.filter(h => !h.away && !roomProtected(st, h.room));
     const triggered = imps > 0 && exposed.length > 0 && chance(st, chanceVal);
     st.house.toxin = triggered
       ? { night: st.night, affected: exposed.length, chance: chanceVal, affectedIds: exposed.map(h => h.id) }
@@ -1797,7 +1810,7 @@
     const ev = [];
     ensureImpostors(st);
     ensureRooms(st);
-    const humans = st.house.humans.length;
+    const humans = st.house.humans.filter(h => !h.away).length;
     const imps = st.house.impostors;
 
     /* M3 第二切片：伪人行动前释放毒素 */
@@ -1955,6 +1968,7 @@
     ensureHumans(st);
     const h = st.house.humans.find(x => x.id === humanId);
     if (!h) return { ok: false, reason: '找不到这名住户' };
+    if (h.away) return { ok: false, reason: `${h.name}正在夜间探索，天亮前不能安排岗位` };
     const job = jobById(jobId);
     if (!job) return { ok: false, reason: '没有这个岗位' };
     if (job.facility && !st.facilities[job.facility]) {
@@ -2089,6 +2103,162 @@
     return yields;
   }
 
+  /* -------------------------------------------------------- M6 夜间探索 */
+  function explorationMap(mapId) {
+    return (EXPLORATION.maps || []).find(m => m.id === mapId) || (EXPLORATION.maps || [])[0] || null;
+  }
+
+  function expeditionInfo(st) {
+    ensureHumans(st);
+    const nextNight = (st.night || 0) + 1;
+    const maps = (EXPLORATION.maps || []).map(m => {
+      const unlocked = nextNight >= (m.unlockNight || 1);
+      return Object.assign({}, m, {
+        unlocked,
+        lockedReason: unlocked ? '' : `第 ${m.unlockNight || 1} 夜解锁`
+      });
+    });
+    const active = st.expedition && !st.expedition.resolved ? st.expedition : null;
+    const memberNames = active
+      ? (active.memberIds || []).map(id => {
+        const h = (st.house.humans || []).find(x => x.id === id);
+        return h ? h.name : id;
+      })
+      : [];
+    return {
+      active,
+      activeMembers: memberNames,
+      last: st.lastExpedition || null,
+      nextNight,
+      maps,
+      candidates: (st.house.humans || []).filter(h => !h.away && !(h.hurt > 0)).map(h => ({
+        id: h.id, name: h.name, profession: h.profession || h.tag || '住户',
+        trait: h.trait || '普通人', level: h.level || 1, floor: h.floor || 1
+      })),
+      resting: (st.house.humans || []).filter(h => !h.away && h.hurt > 0).map(h => ({ id: h.id, name: h.name }))
+    };
+  }
+
+  function launchExpedition(st, mapId, memberIds) {
+    if (!st) return { ok: false, reason: '没有存档' };
+    if (st.phase !== 'settle') return { ok: false, reason: '只能在白天结算时派队' };
+    ensureHumans(st);
+    const map = explorationMap(mapId);
+    if (!map) return { ok: false, reason: '没有这张探索地图' };
+    const nextNight = (st.night || 0) + 1;
+    if (nextNight < (map.unlockNight || 1)) return { ok: false, reason: `第 ${map.unlockNight || 1} 夜解锁${map.name}` };
+    if (st.expedition && !st.expedition.resolved) return { ok: false, reason: '探索队已经出发了，任务进行中' };
+    const ids = Array.isArray(memberIds) ? memberIds.filter((id, i, a) => a.indexOf(id) === i) : [];
+    const maxTeam = Math.min(EXPLORATION.teamMax || 2, map.maxTeam || 2);
+    if (ids.length < (map.minTeam || 1)) return { ok: false, reason: '至少要选一名队员' };
+    if (ids.length > maxTeam) return { ok: false, reason: `最多派 ${maxTeam} 名队员` };
+    const team = ids.map(id => (st.house.humans || []).find(h => h.id === id));
+    if (team.some(h => !h)) return { ok: false, reason: '队员不在屋里' };
+    if (team.some(h => h.away)) return { ok: false, reason: '有队员正在探索中' };
+    if (team.some(h => h.hurt > 0)) return { ok: false, reason: '养伤的住户不能参加探索' };
+    const cost = map.costFood || 0;
+    if (st.food < cost) return { ok: false, reason: `食物不足，出发需要 ${cost} 份食物` };
+    st.food -= cost;
+    team.forEach(h => {
+      h.away = map.id;
+      h.prevAssignment = h.assignment || 'idle';
+      h.assignment = 'idle';
+    });
+    st.lastExpedition = null;
+    st.expedition = {
+      mapId: map.id,
+      name: map.name,
+      memberIds: ids,
+      startedNight: nextNight,
+      costFood: cost,
+      resolved: false
+    };
+    track(st, 'expedition_start', { map: map.id, members: team.map(h => h.name), cost });
+    return {
+      ok: true,
+      expedition: st.expedition,
+      text: `探索队出发前往${map.name}，预计第 ${nextNight} 夜结束前返回。`
+    };
+  }
+
+  function resolveExpedition(st, events) {
+    const exp = st && st.expedition;
+    if (!exp || exp.resolved) return null;
+    exp.resolved = true;
+    const map = explorationMap(exp.mapId);
+    if (!map) {
+      st.expedition = null;
+      return null;
+    }
+    const team = [];
+    (exp.memberIds || []).forEach(id => {
+      const h = (st.house.humans || []).find(x => x.id === id);
+      if (h) {
+        team.push(h);
+        h.away = false;
+      }
+    });
+    const result = {
+      mapId: map.id, mapName: map.name,
+      startedNight: exp.startedNight || st.night,
+      resolvedNight: st.night,
+      outcome: 'success', title: '', text: '',
+      food: 0, gold: 0, injured: [], dead: [], members: team.map(h => h.name)
+    };
+    const power = team.reduce((n, h) => {
+      const text = `${h.trait || ''}${h.profession || ''}${h.survivorType || ''}`;
+      return n + 1 + (h.level || 1) * 0.2 + (/兵|警|保安|退伍|医生|护士/.test(text) ? 0.6 : 0);
+    }, 0);
+    const good = Math.min(0.85, 0.55 + power * 0.07);
+    const okay = Math.min(0.95, good + 0.2);
+    const roll = rnd(st);
+    const outcome = !team.length ? 'danger' : roll < good ? 'success' : roll < okay ? 'partial' : 'danger';
+    result.outcome = outcome;
+    if (outcome === 'success') {
+      result.title = '满载而归';
+      result.food = (map.success && map.success.food) || 4;
+      result.gold = (map.success && map.success.gold) || 10;
+      result.text = `探索队从${map.name}带回了 ${result.food} 份食物和 ${result.gold} 金币。货架后面的动静越来越近，他们没敢多留。`;
+    } else if (outcome === 'partial') {
+      result.title = '惊险撤离';
+      result.food = (map.partial && map.partial.food) || 2;
+      result.gold = (map.partial && map.partial.gold) || 4;
+      result.text = `探索队在${map.name}只来得及抓走几样东西：食物 +${result.food}，金币 +${result.gold}。`;
+    } else {
+      result.title = '遭遇伪人';
+      result.food = (map.danger && map.danger.food) || 1;
+      result.gold = (map.danger && map.danger.gold) || 0;
+      result.text = `探索队在${map.name}撞上了货架后面的伪人。${team.length ? '他们扔下部分物资，拼命跑了回来。' : '没有人回来。'}`;
+      if (team.length) {
+        const victim = team[Math.floor(rnd(st) * team.length)];
+        const dies = team.length === 1 && chance(st, 0.35);
+        if (dies) {
+          result.dead.push(victim.name);
+          st.house.humans = (st.house.humans || []).filter(h => h !== victim);
+          st.memorial.push({ name: victim.name, night: st.night, cause: '探索', faint: false });
+          if (victim.canon) (st.canonDead = st.canonDead || []).push(victim.canon);
+          result.text = `探索队在${map.name}撞上了伪人。${victim.name}没能跑回来。`;
+        } else {
+          victim.hurt = Math.max(1, victim.hurt || 0);
+          result.injured.push(victim.name);
+          result.text += `${victim.name}受了伤，今天需要休养。`;
+        }
+      }
+    }
+    st.food += result.food;
+    st.gold += result.gold;
+    if (events) {
+      events.push({
+        type: outcome === 'success' ? 'door' : 'uneasy',
+        text: result.text + (result.injured.length ? ` 受伤：${result.injured.join('、')}。` : '') + (result.dead.length ? ` 死亡：${result.dead.join('、')}。` : '')
+      });
+    }
+    st.expedition = null;
+    st.lastExpedition = result;
+    track(st, 'expedition_end', { map: map.id, outcome, food: result.food, gold: result.gold, injured: result.injured, dead: result.dead });
+    return result;
+  }
+
   function finishNight(st) {
     st.phase = 'settle';
     const events = midnight(st);
@@ -2103,7 +2273,13 @@
     events = Array.isArray(events) ? events : [];
     st.phase = 'settle';
     ensureHumans(st);
+    const present = st.house.humans.filter(h => !h.away);
+    const humans = present.length;
     st.house.humans.forEach(h => { if (h.hurt > 0) h.hurt -= 1; });
+    let expeditionResult = null;
+    if (st.expedition && !st.expedition.resolved) {
+      expeditionResult = resolveExpedition(st, events);
+    }
     let yields = [];
     let jobFood = 0;
     let jobGold = 0;
@@ -2114,7 +2290,6 @@
       yields.forEach(y => events.push({ type: y.kind === 'door' ? 'door' : 'uneasy', id: y.id, text: y.text }));
     }
 
-    const humans = st.house.humans.length;
     let foodCost = humans * D.ECONOMY.costs.foodPerPerson;
     if (st.facilities.kitchen) foodCost = Math.ceil(foodCost * 0.75);
     st.food -= foodCost;
@@ -2147,6 +2322,7 @@
       rooms: roomSummary(st),
       correctRate,
       battle: st.battle || null,
+      expedition: expeditionResult || null,
       entity: st.entity && st.entity.resolved
         ? {
           success: !!st.entity.success,
@@ -2353,6 +2529,7 @@
     buildingSummary, moveHumanFloor, floorBedCapacity,
     turretLevel, turretTotalAmmo, addTurretAmmo, combatBonus, resolveDefense,
     searchlightActive, turretUpgradeInfo,
+    expeditionInfo, launchExpedition, resolveExpedition,
     beginPaleMan, paleManTick, paleManElapse, paleManPause, paleManResume,
     paleManOpen, paleManAnswer, resolvePaleMan, leavePaleMan, paleManActive, paleRequirement,
     current, track, D

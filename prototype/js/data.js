@@ -792,6 +792,27 @@
     ]
   };
 
+  /* M6 首切片：夜间探索窗口（平衡改编：晨间派队，当夜离家，次日天亮结算） */
+  const EXPLORATION = {
+    teamMax: 2,
+    maps: [
+      {
+        id: 'supermarket',
+        name: '学校地下超市',
+        desc: '货架半空，冷柜在暗处嗡嗡作响。可以带回食物和金币，也可能撞上在货架间游荡的伪人。',
+        unlockNight: 2,
+        costFood: 2,
+        minTeam: 1,
+        maxTeam: 2,
+        success: { food: 4, gold: 10 },
+        partial: { food: 2, gold: 4 },
+        danger: { food: 1, gold: 0 },
+        note: '首切片：队员离家期间不参与守门、岗位、战斗与屋内袭击；次日天亮结算并返回。'
+      }
+    ],
+    note: '夜间探索为平衡改编：第 2 夜起可在晨间工棚派队，次日天亮带回物资并承担受伤/死亡风险。'
+  };
+
   /* ------------------------------------------------------------------ 文案 */
   const TEXT = {
     rule1: '白天不能出门。',
@@ -812,7 +833,7 @@
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
-    KILL_BOARD, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING,
+    KILL_BOARD, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING, EXPLORATION,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, JOBS, RECRUIT_POOL, RECRUIT_RULES, ECONOMY, TURRETS, TEXT
   };

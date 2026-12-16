@@ -28,7 +28,9 @@
     closeupTimer: null,
     holding: false,
     holdStart: 0,
-    holdRaf: 0
+    holdRaf: 0,
+    expTeam: [],
+    expMap: 'supermarket'
   };
   let paleTimer = null;
   let paleSaveAcc = 0;
@@ -144,12 +146,12 @@
         const artId = canon.art || canon.id;
         return `<button class="resident canon" data-human="${h.id}" data-canon="${canon.id}" title="查看档案与岗位">
           <span class="res-thumb">${Art.npcPortrait(artId)}<img src="assets/art/npc/canon-${artId}.png" alt="" onerror="this.style.display='none'"></span>
-          <span class="res-info"><b>${h.name}</b><small>${role}${jobText} · ${floorText}${h.hurt > 0 ? ' · 养伤' : ''}</small></span>
+          <span class="res-info"><b>${h.name}</b><small>${role}${jobText} · ${floorText}${h.away ? ' · 探索中' : ''}${h.hurt > 0 ? ' · 养伤' : ''}</small></span>
         </button>`;
       }
       return `<button class="resident" data-human="${h.id}" title="查看档案与岗位">
         <span class="res-dot"></span>
-        <span class="res-info"><b>${h.name}</b><small>${h.profession || h.survivorType || h.tag || '屋内住户'}${jobText} · ${floorText}${h.hurt > 0 ? ' · 养伤' : ''}</small></span>
+        <span class="res-info"><b>${h.name}</b><small>${h.profession || h.survivorType || h.tag || '屋内住户'}${jobText} · ${floorText}${h.away ? ' · 探索中' : ''}${h.hurt > 0 ? ' · 养伤' : ''}</small></span>
       </button>`;
     }).join('');
     lists.forEach(list => { list.innerHTML = html; });
@@ -172,7 +174,7 @@
     el('rm-name').textContent = h.name;
     el('rm-role').textContent = (c
       ? (h.survivorType ? h.survivorType + ' · ' + c.role : c.role)
-      : `${h.profession || '住户'} · Lv.${h.level || 1} · 忠诚 ${h.loyalty == null ? 100 : h.loyalty}`) + (h.hurt > 0 ? ' · 养伤中' : '');
+      : `${h.profession || '住户'} · Lv.${h.level || 1} · 忠诚 ${h.loyalty == null ? 100 : h.loyalty}`) + (h.away ? ' · 探索中' : '') + (h.hurt > 0 ? ' · 养伤中' : '');
     el('rm-bio').textContent = c
       ? (h.bio || c.bio)
       : `${h.trait || '普通人'}。${h.tag === '投奔者' ? '天亮时投奔到这里，愿意用工作换一张床位。' : '原本就住在这间屋里。'}`;
@@ -192,22 +194,25 @@
     el('rm-job-state').textContent = '当前：' + current;
     const canAssign = st.phase === 'settle';
     const hurt = h.hurt > 0;
+    const away = !!h.away;
     wrap.innerHTML = (D.JOBS || []).map(j => {
       const locked = !!j.facility && !st.facilities[j.facility];
       const active = (h.assignment || 'idle') === j.id;
       const fac = j.facility ? (D.FACILITIES || []).find(f => f.id === j.facility) : null;
       const resting = hurt && j.id !== 'idle';
-      const tip = locked ? `需要${fac ? fac.name : '设施'}` : resting ? '正在养伤，今天需要休息' : j.desc;
+      const tip = away ? '正在夜间探索，天亮前不能安排岗位' : locked ? `需要${fac ? fac.name : '设施'}` : resting ? '正在养伤，今天需要休息' : j.desc;
       return `<button class="rm-job-btn ${active ? 'active' : ''}" data-assign="${h.id}" data-job="${j.id}"
-        ${(!canAssign || locked || resting) ? 'disabled' : ''} title="${tip}">
-        <b>${j.name}</b><small>${locked ? '未解锁：' + (fac ? fac.name : '设施') : resting ? '养伤中：今天需要休息' : j.desc}</small>
+        ${(!canAssign || locked || resting || away) ? 'disabled' : ''} title="${tip}">
+        <b>${j.name}</b><small>${away ? '探索中：天亮前不可用' : locked ? '未解锁：' + (fac ? fac.name : '设施') : resting ? '养伤中：今天需要休息' : j.desc}</small>
       </button>`;
     }).join('');
-    el('rm-job-hint').textContent = hurt
-      ? `${h.name}正在养伤，今天只能休息。`
-      : canAssign
-        ? '天亮时结算岗位产出。每人只能担任一个岗位。'
-        : '岗位只能在白天结算时安排。';
+    el('rm-job-hint').textContent = away
+      ? `${h.name}正在夜间探索，天亮前不能安排岗位。`
+      : hurt
+        ? `${h.name}正在养伤，今天只能休息。`
+        : canAssign
+          ? '天亮时结算岗位产出。每人只能担任一个岗位。'
+          : '岗位只能在白天结算时安排。';
   }
 
   function renderRoomMenu(h) {
@@ -217,6 +222,7 @@
     const summary = KN.roomSummary(st);
     el('rm-room-state').textContent = `当前：${room.name}${KN.roomProtected(st, room.id) ? '（受保护）' : ''}`;
     const canAssign = st.phase === 'settle';
+    const away = !!h.away;
     wrap.innerHTML = (D.ROOMS || []).map(r => {
       const locked = !KN.roomUnlocked(st, r.id);
       const active = (h.room || 'main') === r.id;
@@ -229,13 +235,15 @@
           ? '已住满'
           : `${protectedNow ? '受保护' : '不受保护'}${r.capacity != null ? ` · ${used}/${r.capacity}` : ''}`;
       return `<button class="rm-job-btn ${active ? 'active' : ''}" data-room-assign="${h.id}" data-room="${r.id}"
-        ${(!canAssign || locked || full) ? 'disabled' : ''} title="${tip}">
-        <b>${r.name}</b><small>${locked ? '未解锁：门 Lv.' + (r.unlockDoorLevel || 5) : `${full ? '已满' : protectedNow ? '受保护' : '不受保护'}${r.capacity != null ? ' · ' + used + '/' + r.capacity : ''}`}</small>
+        ${(!canAssign || locked || full || away) ? 'disabled' : ''} title="${away ? '正在夜间探索，天亮前不能换房间' : tip}">
+        <b>${r.name}</b><small>${away ? '探索中' : locked ? '未解锁：门 Lv.' + (r.unlockDoorLevel || 5) : `${full ? '已满' : protectedNow ? '受保护' : '不受保护'}${r.capacity != null ? ' · ' + used + '/' + r.capacity : ''}`}</small>
       </button>`;
     }).join('');
-    el('rm-room-hint').textContent = summary.protectionActive
-      ? `本层已保护 ${summary.floorProtected}/${summary.floorHumans} 人；主宿舍与重要房间在门 Lv.5 后生效。`
-      : `门当前 Lv.${st.door.level}；升到 Lv.5 后房间保护生效。`;
+    el('rm-room-hint').textContent = away
+      ? `${h.name}正在夜间探索，天亮前不能更换房间。`
+      : summary.protectionActive
+        ? `本层已保护 ${summary.floorProtected}/${summary.floorHumans} 人；主宿舍与重要房间在门 Lv.5 后生效。`
+        : `门当前 Lv.${st.door.level}；升到 Lv.5 后房间保护生效。`;
   }
 
   function renderFloorMenu(h) {
@@ -245,15 +253,18 @@
     const current = KN.floorDef(h.floor || 1) || { name: '一层' };
     el('rm-floor-state').textContent = `当前：${current.name}`;
     const canMove = st.phase === 'settle';
+    const away = !!h.away;
     wrap.innerHTML = summary.floors.filter(f => f.unlocked).map(f => {
       const active = (h.floor || 1) === f.floor;
       const full = !active && f.humans >= f.capacity;
       return `<button class="rm-job-btn ${active ? 'active' : ''}" data-floor-move="${h.id}" data-floor="${f.floor}"
-        ${(!canMove || active || full) ? 'disabled' : ''} title="${active ? '当前所在楼层' : full ? '该层床位已满' : `迁移到${f.name}`}">
-        <b>${f.name}</b><small>${full ? '已满' : `${f.humans}/${f.capacity} 床位`}${active ? ' · 当前' : ''}</small>
+        ${(!canMove || active || full || away) ? 'disabled' : ''} title="${away ? '正在夜间探索，天亮前不能迁移楼层' : active ? '当前所在楼层' : full ? '该层床位已满' : `迁移到${f.name}`}">
+        <b>${f.name}</b><small>${away ? '探索中' : full ? '已满' : `${f.humans}/${f.capacity} 床位`}${active ? ' · 当前' : ''}</small>
       </button>`;
     }).join('');
-    el('rm-floor-hint').textContent = `每层 ${summary.perFloor} 床位；各层独立计容量、房间保护和炮塔。只能在白天迁移住户。`;
+    el('rm-floor-hint').textContent = away
+      ? `${h.name}正在夜间探索，天亮前不能迁移楼层。`
+      : `每层 ${summary.perFloor} 床位；各层独立计容量、房间保护和炮塔。只能在白天迁移住户。`;
   }
 
   function onAssign(humanId, jobId) {
@@ -543,6 +554,7 @@
   }
 
   function renderDawn(settle) {
+    ui.expTeam = [];
     el('dawn-night').textContent = st.night;
     el('dawn-sub').textContent = settle.over
       ? '门没能守住。'
@@ -661,8 +673,89 @@
 
     renderResidents();
     renderShop();
+    renderExpedition();
     el('next-night-no').textContent = st.night + 1;
     el('btn-next-night').textContent = '进入第 ' + (st.night + 1) + ' 夜';
+  }
+
+  /* ------------------------------------------------------------ M6 夜间探索 */
+  function renderExpedition() {
+    const wrap = el('dawn-expedition');
+    if (!wrap || !st || !KN.expeditionInfo) return;
+    const info = KN.expeditionInfo(st);
+    if (info.active) {
+      wrap.innerHTML = `<div class="exp-head"><span>夜间探索</span><small>第 ${st.night + 1} 夜 · 队伍已出发</small></div>
+        <div class="exp-card active">
+          <div class="exp-title">${esc(info.active.name)} · 探索中</div>
+          <p class="exp-desc">队员：${esc((info.activeMembers || []).join('、') || '未知')} · 预计天亮返回</p>
+          <p class="exp-note">队员离家期间不参与守门、岗位、战斗与屋内袭击；天亮时结算并返回。</p>
+        </div>`;
+      return;
+    }
+    const maps = info.maps || [];
+    let map = maps.find(m => m.id === ui.expMap) || maps[0];
+    if (map) ui.expMap = map.id;
+    const team = (ui.expTeam || []).filter(id => (info.candidates || []).some(c => c.id === id));
+    ui.expTeam = team;
+    const selected = new Set(team);
+    const last = info.last;
+    const lastHtml = last ? `<div class="exp-result ${esc(last.outcome || '')}">
+      <b>探索结算 · ${esc(last.title || '')}</b>
+      <p>${esc(last.text || '')}</p>
+      <small>权衡结果：食物 +${last.food || 0} · 金币 +${last.gold || 0}${(last.injured && last.injured.length) ? ' · 受伤：' + esc(last.injured.join('、')) : ''}${(last.dead && last.dead.length) ? ' · 死亡：' + esc(last.dead.join('、')) : ''}</small>
+    </div>` : '';
+    const mapHtml = maps.map(m => `<button class="exp-map ${m.id === ui.expMap ? 'active' : ''} ${m.unlocked ? '' : 'locked'}" data-exp-map="${esc(m.id)}" ${m.unlocked ? '' : 'disabled'}>
+      <b>${esc(m.name)}</b><small>${m.unlocked ? `${m.costFood || 0} 食物 · ${m.unlocked ? `${m.minTeam || 1}-${m.maxTeam || 2} 人` : ''}` : esc(m.lockedReason || '未解锁')}</small>
+    </button>`).join('');
+    if (!map) {
+      wrap.innerHTML = `<div class="exp-head"><span>夜间探索</span><small>暂无地图</small></div>${lastHtml}`;
+      return;
+    }
+    const maxTeam = Math.min((D.EXPLORATION && D.EXPLORATION.teamMax) || 2, map.maxTeam || 2);
+    const need = map.costFood || 0;
+    const candidates = info.candidates || [];
+    const resting = info.resting || [];
+    const memberHtml = candidates.length
+      ? candidates.map(c => `<button class="exp-member ${selected.has(c.id) ? 'active' : ''}" data-exp-member="${esc(c.id)}">
+          <b>${esc(c.name)}</b><small>${esc(c.profession || '住户')} · Lv.${c.level || 1}${selected.has(c.id) ? ' · 已选' : ''}</small>
+        </button>`).join('')
+      : '<span class="exp-empty">没有可派出的住户</span>';
+    const restingHtml = resting.length ? `<small class="exp-resting">养伤中：${esc(resting.map(h => h.name).join('、'))}</small>` : '';
+    const disabled = !map.unlocked || team.length < (map.minTeam || 1) || team.length > maxTeam || st.food < need;
+    const btnLabel = !map.unlocked
+      ? `第 ${map.unlockNight || 1} 夜解锁`
+      : st.food < need
+        ? `食物不足（需 ${need}）`
+        : team.length
+          ? `派队出发（-${need} 食物）`
+          : '选择队员';
+    wrap.innerHTML = `<div class="exp-head"><span>夜间探索</span><small>第 ${st.night + 1} 夜 · 出发准备</small></div>
+      ${lastHtml}
+      <div class="exp-card ${map.unlocked ? '' : 'locked'}">
+        <div class="exp-maps">${mapHtml}</div>
+        <p class="exp-desc">${esc(map.desc || '')}</p>
+        <div class="exp-team-label">选择队员（${team.length}/${maxTeam}）${restingHtml}</div>
+        <div class="exp-team">${memberHtml}</div>
+        <p class="exp-note">${esc(map.note || '')}</p>
+        <button class="exp-launch" data-exp-launch ${disabled ? 'disabled' : ''}>${btnLabel}</button>
+      </div>`;
+  }
+
+  function onExpeditionLaunch() {
+    if (!st) return;
+    const info = KN.expeditionInfo(st);
+    const map = (info.maps || []).find(m => m.id === ui.expMap) || (info.maps || [])[0];
+    if (!map) return;
+    const r = KN.launchExpedition(st, map.id, ui.expTeam || []);
+    if (!r.ok) { toast(r.reason); return; }
+    toast(r.text);
+    SFX.play('click', 520);
+    ui.expTeam = [];
+    renderHUD();
+    renderResidents();
+    renderShop();
+    renderExpedition();
+    save();
   }
 
   /* ------------------------------------------------------------ M3 屋内清查 */
@@ -1229,6 +1322,8 @@
     el('entity').classList.remove('on');
     SFX.init();
     SFX.ambience(true);
+    ui.expTeam = [];
+    ui.expMap = (D.EXPLORATION && D.EXPLORATION.maps && D.EXPLORATION.maps[0] && D.EXPLORATION.maps[0].id) || 'supermarket';
     st = KN.createRun(seedFromUrl());
     KN.startNight(st);
 
@@ -1290,6 +1385,34 @@
     el('btn-continue').addEventListener('click', continueGame);
     el('btn-next-night').addEventListener('click', nextNight);
     el('btn-restart').addEventListener('click', () => { clearSave(); startNew(); });
+    const expWrap = el('dawn-expedition');
+    if (expWrap) expWrap.addEventListener('click', e => {
+      const member = e.target.closest('[data-exp-member]');
+      if (member) {
+        const id = member.dataset.expMember;
+        const idx = ui.expTeam.indexOf(id);
+        if (idx >= 0) {
+          ui.expTeam.splice(idx, 1);
+        } else {
+          const info = KN.expeditionInfo(st);
+          const map = (info.maps || []).find(m => m.id === ui.expMap) || (info.maps || [])[0];
+          const maxTeam = map ? Math.min((D.EXPLORATION && D.EXPLORATION.teamMax) || 2, map.maxTeam || 2) : 2;
+          if (ui.expTeam.length >= maxTeam) { toast(`最多派 ${maxTeam} 名队员`); return; }
+          ui.expTeam.push(id);
+        }
+        renderExpedition();
+        return;
+      }
+      const mapBtn = e.target.closest('[data-exp-map]');
+      if (mapBtn && !mapBtn.disabled) {
+        ui.expMap = mapBtn.dataset.expMap;
+        ui.expTeam = [];
+        renderExpedition();
+        return;
+      }
+      const launch = e.target.closest('[data-exp-launch]');
+      if (launch && !launch.disabled) onExpeditionLaunch();
+    });
 
     el('btn-mute').addEventListener('click', () => {
       const on = SFX.toggle();
