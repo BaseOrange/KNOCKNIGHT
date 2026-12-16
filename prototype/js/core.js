@@ -1112,13 +1112,17 @@
       suspects.push({
         id: 'human:' + h.id, kind: 'human', refId: h.id,
         name: h.name, tag: h.tag || '住客',
-        hint: '呼吸平稳，手心还是热的。', resolved: false, outcome: null
+        hint: '呼吸平稳，手心还是热的。',
+        clues: [], asked: 0, observed: false,
+        resolved: false, outcome: null
       });
     });
     records.forEach(r => {
       suspects.push({
         id: 'imp:' + r.id, kind: 'impostor', refId: r.id,
         name: r.name, tag: r.tag || '住客', hint: entityHint(r),
+        clues: (r.seen || []).slice(),
+        asked: 0, observed: false,
         resolved: false, outcome: null
       });
     });
@@ -1130,8 +1134,67 @@
       active: true, resolved: false, success: false,
       title: ENTITY.title || '凌晨三点', intro: ENTITY.intro || '',
       suspects, mistakes: 0, maxMistakes: ENTITY.maxMistakes || 1,
-      killed: 0, events: [], resultText: '', result: null
+      killed: 0, askedCount: 0, observedCount: 0, voteCount: 0,
+      transcript: [], events: [], resultText: '', result: null
     };
+  }
+
+  /* M3 第三切片：凌晨三点提审（问话 / 观察 / 投票处决） */
+  function pushEntityTranscript(ent, entry) {
+    ent.transcript = Array.isArray(ent.transcript) ? ent.transcript : [];
+    ent.transcript.push(entry);
+    if (ent.transcript.length > 8) ent.transcript.shift();
+  }
+
+  function entityAsk(st, suspectId) {
+    const ent = st && st.entity;
+    if (!ent || st.phase !== 'entity') return { ok: false, reason: '现在没有需要提审的人' };
+    const s = ent.suspects.find(x => x.id === suspectId);
+    if (!s) return { ok: false, reason: '找不到这个人' };
+    if (s.resolved) return { ok: false, reason: '这个人已经不会回答了' };
+    if ((s.asked || 0) >= 2) return { ok: false, reason: '该问的都问过了，再问也问不出新的。' };
+    const n = s.asked || 0;
+    let reply;
+    if (s.kind === 'impostor') {
+      const lines = [
+        '我一直睡着。听见你叫我才醒的。（它说这句话时，胸口几乎没有起伏）',
+        '……你问得太多了。门在响，你没听见吗？（它在把话头引开）'
+      ];
+      reply = lines[Math.min(n, lines.length - 1)];
+      if (n === 0 && s.clues && s.clues.length) reply += ` 手电扫过时，你注意到：${s.clues[0]}。`;
+    } else {
+      const lines = [
+        '我、我没睡……一直在听走廊里的声音。',
+        '刚才有人翻身，不止一个。我没敢睁眼。'
+      ];
+      reply = lines[Math.min(n, lines.length - 1)];
+    }
+    s.asked = n + 1;
+    ent.askedCount = (ent.askedCount || 0) + 1;
+    pushEntityTranscript(ent, { type: 'ask', suspectId: s.id, name: s.name, kind: s.kind, text: reply });
+    track(st, 'entity_ask', { suspect: s.name, question: n + 1 });
+    return { ok: true, text: reply, suspect: s, kind: s.kind, question: n + 1 };
+  }
+
+  function entityObserve(st, suspectId) {
+    const ent = st && st.entity;
+    if (!ent || st.phase !== 'entity') return { ok: false, reason: '现在没有需要观察的人' };
+    const s = ent.suspects.find(x => x.id === suspectId);
+    if (!s) return { ok: false, reason: '找不到这个人' };
+    if (s.resolved) return { ok: false, reason: '这个人已经不会再动了' };
+    if (s.observed) return { ok: false, reason: '刚才已经看过了。' };
+    s.observed = true;
+    ent.observedCount = (ent.observedCount || 0) + 1;
+    let text;
+    if (s.kind === 'impostor') {
+      const clue = (s.clues && s.clues.length) ? s.clues[0] : '坐起来的姿势不对，关节发出干响';
+      text = `手电光扫过去。${clue}。`;
+    } else {
+      text = '你蹲下去看：胸口起伏均匀，手心温热，呼吸是人的节奏。';
+    }
+    pushEntityTranscript(ent, { type: 'observe', suspectId: s.id, name: s.name, kind: s.kind, text });
+    track(st, 'entity_observe', { suspect: s.name });
+    return { ok: true, text, suspect: s, kind: s.kind };
   }
 
   function toxinChance(st) {
@@ -1209,6 +1272,12 @@
     const s = ent.suspects.find(x => x.id === suspectId);
     if (!s) return { ok: false, reason: '找不到这个人' };
     if (s.resolved) return { ok: false, reason: '这个人已经查过了' };
+    ent.voteCount = (ent.voteCount || 0) + 1;
+    if (!Array.isArray(ent.votes)) ent.votes = [];
+    ent.votes.push({
+      suspectId: s.id, name: s.name, truth: s.kind,
+      correct: s.kind === 'impostor', night: st.night
+    });
 
     if (s.kind === 'impostor') {
       const list = ensureImpostors(st);
@@ -1532,6 +1601,9 @@
           success: !!st.entity.success,
           killed: st.entity.killed || 0,
           mistakes: st.entity.mistakes || 0,
+          asked: st.entity.askedCount || 0,
+          observed: st.entity.observedCount || 0,
+          votes: st.entity.voteCount || 0,
           resultText: st.entity.resultText || ''
         }
         : null,
@@ -1687,7 +1759,7 @@
     createRun, startNight, observe, ask, decide, nextVisitor,
     finishNight, buy, nextNight, midnight, nightConfig, explain, scoreOf,
     assignJob, recruit, produceYields, ensureHumans, ensureDefense,
-    ensureImpostors, entityInspect, completeNight,
+    ensureImpostors, entityInspect, entityAsk, entityObserve, completeNight,
     ensureRooms, roomDef, roomUnlocked, protectionActive, roomProtected,
     roomCount, autoRoom, assignRoom, roomSummary, toxinChance, pickKillVictim, toxinKillChance,
     turretLevel, turretTotalAmmo, combatBonus, resolveDefense,

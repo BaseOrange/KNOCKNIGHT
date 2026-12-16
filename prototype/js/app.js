@@ -544,6 +544,13 @@
           : `误杀 ${settle.entity.mistakes} 人`,
         settle.entity.success ? 'pos' : 'neg'
       ]);
+      if (settle.entity.asked || settle.entity.observed || settle.entity.votes) {
+        rows.push([
+          '清查过程',
+          `问话 ${settle.entity.asked || 0} · 观察 ${settle.entity.observed || 0} · 投票 ${settle.entity.votes || 0}`,
+          'zero'
+        ]);
+      }
     }
     const battle = settle.battle || st.battle;
     if (battle) {
@@ -625,12 +632,29 @@
     if (!ent) return;
     el('entity-title').textContent = ent.title || '凌晨三点';
     el('entity-intro').textContent = ent.intro || '';
+    const stats = el('entity-stats');
+    if (stats) stats.textContent = `问话 ${ent.askedCount || 0} 次 · 观察 ${ent.observedCount || 0} 次 · 投票处决 ${ent.voteCount || 0} 次 · 误杀 ${ent.mistakes || 0}/${ent.maxMistakes || 1}`;
     el('entity-suspects').innerHTML = ent.suspects.map(s => {
       const cls = s.resolved ? ' checked ' + (s.outcome || '') : '';
-      return `<button class="entity-suspect${cls}" data-entity-id="${esc(s.id)}"${s.resolved ? ' disabled' : ''}>
-        <b>${esc(s.name)}</b><span>${esc(s.tag)} · ${esc(s.hint)}</span>
-      </button>`;
+      const asked = s.asked || 0;
+      return `<div class="entity-card${cls}">
+        <button class="entity-suspect${cls}" data-entity-id="${esc(s.id)}"${s.resolved ? ' disabled' : ''} title="投票处决">
+          <b>${esc(s.name)}</b><span>${esc(s.tag)} · ${esc(s.hint)}</span>
+        </button>
+        <div class="entity-actions">
+          <button class="entity-act" data-entity-ask="${esc(s.id)}"${s.resolved || asked >= 2 ? ' disabled' : ''}>问话${asked ? ' ' + asked + '/2' : ''}</button>
+          <button class="entity-act" data-entity-observe="${esc(s.id)}"${s.resolved || s.observed ? ' disabled' : ''}>${s.observed ? '已观察' : '观察'}</button>
+          <em class="entity-vote-hint">点击上方卡片＝投票处决</em>
+        </div>
+      </div>`;
     }).join('');
+    const dlg = el('entity-dialogue');
+    if (dlg) {
+      const lines = (ent.transcript || []).slice(-3);
+      dlg.innerHTML = lines.length
+        ? lines.map(t => `<div class="entity-line"><b>${esc(t.name)}</b><span>${esc(t.text)}</span></div>`).join('')
+        : '<p class="entity-dialogue-empty">先问话或观察，再决定把票投给谁。</p>';
+    }
     const box = el('entity-result');
     const text = el('entity-result-text');
     const btn = el('entity-continue');
@@ -656,6 +680,24 @@
     if (!r.ok) { toast(r.reason || '做不了'); return; }
     SFX.play('click', 180);
     renderHUD();
+    renderEntity();
+    save();
+  }
+
+  function onEntityAsk(id) {
+    if (!st || !st.entity) return;
+    const r = KN.entityAsk(st, id);
+    if (!r.ok) { toast(r.reason || '问不出来'); return; }
+    SFX.play('click', 520);
+    renderEntity();
+    save();
+  }
+
+  function onEntityObserve(id) {
+    if (!st || !st.entity) return;
+    const r = KN.entityObserve(st, id);
+    if (!r.ok) { toast(r.reason || '看不出来'); return; }
+    SFX.play('click', 320);
     renderEntity();
     save();
   }
@@ -1207,6 +1249,10 @@
     });
     el('pm-continue').addEventListener('click', continueFromPaleMan);
     el('entity-suspects').addEventListener('click', e => {
+      const ask = e.target.closest('[data-entity-ask]');
+      if (ask && !ask.disabled) { onEntityAsk(ask.dataset.entityAsk); return; }
+      const obs = e.target.closest('[data-entity-observe]');
+      if (obs && !obs.disabled) { onEntityObserve(obs.dataset.entityObserve); return; }
       const b = e.target.closest('[data-entity-id]');
       if (b && !b.disabled) onEntityPick(b.dataset.entityId);
     });
