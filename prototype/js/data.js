@@ -520,6 +520,135 @@
     ]
   };
 
+  /* -------------------------------------------------------------- M7 房主群
+   * 第一切片：晨间群聊时间线、禁言状态、钓鱼/求救/炫耀/情报消息与可回应操作。
+   * 原著第 11 章广播：处决伪人奖励 10 金币、区域击杀榜次日公布，并宣布随后解除房主群禁言。
+   * 发言解锁夜、消息文案与行动收益为原型平衡改编，不冒充原著数值。 */
+  const OWNER_GROUP = {
+    name: 'C区房主群',
+    openNight: 3,
+    maxHistory: 48,
+    feedPerNight: 4,
+    intelCap: 2,
+    filters: [
+      { id: 'all', name: '全部' },
+      { id: 'help', name: '求救' },
+      { id: 'show', name: '炫耀' },
+      { id: 'bait', name: '钓鱼' },
+      { id: 'intel', name: '情报' },
+      { id: 'official', name: '官方' }
+    ],
+    pool: [
+      {
+        key: 'bandage', cat: 'help', from: '丁岩', room: '317', minNight: 1,
+        text: '3 楼楼梯口有人被咬穿了小腿，谁家还有绷带？我拿一包压缩饼干换。',
+        actions: [
+          { id: 'lend', label: '分他一份食物', cost: { food: 1 }, gain: { reputation: 3 }, reply: '你把一包吃的和绷带从门缝递了出去。丁岩在群里回了个作揖。' },
+          { id: 'advice', label: '教他先隔门看伤', gain: { intel: 1 }, reply: '你提醒他别放人进屋，先隔着门看清伤口。十分钟后他回：门外那个已经走了。' }
+        ]
+      },
+      {
+        key: 'door502', cat: 'help', from: '赵铁柱', room: '207', minNight: 1,
+        text: '有人一直敲我门，说是 502 的住户。可 502 昨晚就没亮过灯，我该不该开？',
+        actions: [
+          { id: 'warn', label: '劝他别开，先看牙和瞳孔', gain: { reputation: 2, intel: 1 }, reply: '赵铁柱回了个“好”。群里其他人也把你这句话顶了上去。' },
+          { id: 'egg', label: '起哄让他开门', gain: { reputation: -2 }, reply: '你回了句“开吧”。五分钟后，赵铁柱的头像灰了。群里安静下来。' }
+        ]
+      },
+      {
+        key: 'showkill', cat: 'show', from: '马俊明', room: '603', minNight: 1,
+        text: '昨晚门口那个一直笑的，被我一枪崩了。你们说的烧痕是真的，它半边身子都是黑的。',
+        actions: [
+          { id: 'praise', label: '夸一句：干得漂亮', gain: { reputation: 1 }, reply: '你回了个大拇指。马俊明把击杀记录又发了一遍。' },
+          { id: 'details', label: '追问它的破绽', gain: { intel: 1 }, reply: '他说：别听它说从哪来，先看它在强光下的瞳孔。' }
+        ]
+      },
+      {
+        key: 'sanitizer', cat: 'bait', from: '匿名房主', room: '???', minNight: 1,
+        text: '内部渠道消毒片，一盒 12 金币，先钱后货。手慢无，最后三盒。',
+        actions: [
+          {
+            id: 'buy', label: '转 12 金币买一盒', cost: { gold: 12 },
+            outcomes: [
+              { gain: { food: 2 }, reply: '对方真的把两包真空干粮挂在了你门把手上。群里有人骂他是奸商，但东西是真货。' },
+              { gain: {}, reply: '你把 12 金币转了过去。下一秒，对方的头像灰了——他退了群。' }
+            ]
+          },
+          { id: 'report', label: '提醒大家这是钓鱼', gain: { reputation: 2, intel: 1 }, reply: '管理员撤掉了这条消息。几个人在群里给你点了赞。' }
+        ]
+      },
+      {
+        key: 'truck', cat: 'intel', from: '赵铁柱', room: '207', minNight: 1,
+        text: '刚看见除伪应急部队的灰色面包车停在西门外。他们今天在查门牌，没事别往那边晃。',
+        actions: [
+          { id: 'note', label: '记下来（下夜观察 +1）', gain: { intel: 1 }, reply: '你把西门标成了禁区。这条消息被你置顶。' },
+          { id: 'ignore', label: '划过去', reply: '你没把这事放在心上。' }
+        ]
+      },
+      {
+        key: 'foodshare', cat: 'show', from: '邓俊', room: '514', minNight: 2,
+        text: '今天从柜子底下翻出半箱午餐肉。谁家有富余的净水片，可以来换两罐。',
+        actions: [
+          { id: 'trade', label: '花 8 金币换两罐', cost: { gold: 8 }, gain: { food: 2 }, reply: '邓俊把两罐午餐肉从门缝里推了过来。' },
+          { id: 'ignore', label: '划过去', reply: '你没有接话。这条消息很快被刷了上去。' }
+        ]
+      },
+      {
+        key: 'muted', cat: 'intel', from: '李凡', room: '716', minNight: 2, maxNight: 2,
+        text: '群里晚上还是没法说话，管理员只留了早上的记录。你们那边能发言吗？',
+        actions: [
+          { id: 'reply', label: '试着回一句', gain: { reputation: 1 }, reply: '你打了几个字，输入框上方跳出提示：当前处于禁言期。' }
+        ]
+      },
+      {
+        key: 'supermarket', cat: 'intel', from: '李凡', room: '716', minNight: 2,
+        text: '地下超市入口昨晚有手电光，好像有人。但昨天放消息给我的那个东西，也提到过超市。',
+        actions: [
+          { id: 'record', label: '记下地下超市位置', gain: { intel: 1 }, reply: '你把地下超市入口的位置记在了手背上。' },
+          { id: 'caution', label: '提醒他别轻信', gain: { reputation: 1, intel: 1 }, reply: '你回他：先确认消息是谁放出来的。他回：有道理。' }
+        ]
+      },
+      {
+        key: 'axe', cat: 'bait', from: '丁岩', room: '317', minNight: 3,
+        text: '我这有把多余的消防斧，50 金币出。昨天砍过一个黑血的，刃口有点卷，不议价。',
+        actions: [
+          {
+            id: 'deal', label: '讨价还价到 20 金币', cost: { gold: 20 },
+            outcomes: [
+              { gain: { food: 1 }, reply: '丁岩骂骂咧咧地卖了。搬斧头时，你发现柄上还卡着半块压缩饼干。' },
+              { gain: {}, reply: '你转了 20 金币。丁岩收钱后发了个“哈哈”，就再也没回。' }
+            ]
+          },
+          { id: 'pass', label: '算了，不碰二手货', reply: '你没有回复，把这条消息划了过去。' }
+        ]
+      },
+      {
+        key: 'rank', cat: 'show', from: '马俊明', room: '603', minNight: 3,
+        text: '刚看榜单，我这礼拜杀伪人的数进了区域前五。你们要是怕看走眼，就把强光打开。',
+        actions: [
+          { id: 'praise', label: '跟一句恭喜', gain: { reputation: 1 }, reply: '你回了个“厉害”。马俊明很高兴，在群里发了张模糊的截图。' },
+          { id: 'ask', label: '问他排名在哪看', gain: { intel: 1 }, reply: '他说：官方一公布，群里就会有人贴出来。' }
+        ]
+      },
+      {
+        key: 'shelter', cat: 'help', from: '李凡', room: '716', minNight: 4,
+        text: '附近有个安全屋对外收人，说要交投名状。我不敢一个人去，有人一起吗？',
+        actions: [
+          { id: 'advice', label: '劝他先观察据点', gain: { reputation: 1, intel: 1 }, reply: '你让他别把物资和门牌号一起发出去。李凡说会先去踩点。' },
+          { id: 'join', label: '答应一起去看', gain: { reputation: 2 }, reply: '你答应了。李凡发来一个坐标，并补了一句：记得带枪。' }
+        ]
+      },
+      {
+        key: 'canned', cat: 'show', from: '邓俊', room: '514', minNight: 4,
+        text: '床底下翻到一箱罐头，数了数十二个。今天谁也别来换，我自己留着。',
+        actions: [
+          { id: 'joke', label: '回个“分我一个”', gain: { reputation: 1, food: 1 }, reply: '邓俊回了你个翻白眼的表情，然后真往你门把手上挂了一罐。' },
+          { id: 'ignore', label: '不凑热闹', reply: '你没有回话。' }
+        ]
+      }
+    ]
+  };
+
   /* -------------------------------------------------------------- 地点素材 */
   const PLACES = ['一号楼', '二号楼', '三号楼', '四号楼', '五号楼', '南区车棚', '地下车库', '校门口便利店', '七号厂房', '老食堂'];
   const CROSS = ['西边的围墙缺口', '地下车库的通风井', '食堂后门', '天桥底下', '七号厂房的铁皮房'];
@@ -850,7 +979,7 @@
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
-    KILL_BOARD, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING, EXPLORATION,
+    KILL_BOARD, OWNER_GROUP, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING, EXPLORATION,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, JOBS, RECRUIT_POOL, RECRUIT_RULES, ECONOMY, TURRETS, TEXT
   };

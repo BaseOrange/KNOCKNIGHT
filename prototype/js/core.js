@@ -44,6 +44,10 @@
     floors: [{ floor: 1, name: '一层', cost: 0, unlockNight: 1, basis: '初始楼层' }]
   };
   const EXPLORATION = D.EXPLORATION || { teamMax: 2, maps: [] };
+  const GROUP = D.OWNER_GROUP || {
+    name: 'C区房主群', openNight: 3, maxHistory: 48, feedPerNight: 4, intelCap: 2,
+    filters: [{ id: 'all', name: '全部' }], pool: []
+  };
 
   /* ------------------------------------------------------------------ 随机 */
   function rnd(st) {
@@ -659,6 +663,7 @@
       stats: { sheltered: 0, kills: 0, wrongKills: 0, decisions: 0, correct: 0, nightsSurvived: 0, rejected: 0, misjudge: 0, recruits: 0 },
       memorial: [],
       nightCfg: null, broadcast: null, killBoard: null,
+      ownerGroup: blankOwnerGroup(),
       paleMan: null,
       entity: null,
       visitors: [], vi: 0,
@@ -673,6 +678,207 @@
   function track(st, name, payload) {
     st.log.push({ t: Date.now(), night: st.night, event: name, ...(payload || {}) });
     if (typeof console !== 'undefined' && console.log) console.log('[track]', name, payload || {});
+  }
+
+  /* ------------------------------------------------------------ M7 房主群 */
+  function groupHash(a, b, c) {
+    let x = (a >>> 0) ^ Math.imul((b | 0) + 1, 0x9e3779b1) ^ Math.imul((c | 0) + 1, 0x85ebca6b);
+    x ^= x >>> 16;
+    x = Math.imul(x, 0x7feb352d);
+    x ^= x >>> 15;
+    x = Math.imul(x, 0x846ca68b);
+    x ^= x >>> 16;
+    return x >>> 0;
+  }
+
+  function groupTextHash(s) {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+
+  function blankOwnerGroup() {
+    return { lastNight: 0, intel: 0, lastIntelBonus: 0, messages: [], resolved: {}, actions: 0, log: [] };
+  }
+
+  function ensureOwnerGroup(st) {
+    if (!st.ownerGroup || typeof st.ownerGroup !== 'object') st.ownerGroup = blankOwnerGroup();
+    const og = st.ownerGroup;
+    if (!Array.isArray(og.messages)) og.messages = [];
+    if (!og.resolved || typeof og.resolved !== 'object' || Array.isArray(og.resolved)) og.resolved = {};
+    if (!Array.isArray(og.log)) og.log = [];
+    if (og.intel == null) og.intel = 0;
+    if (og.actions == null) og.actions = 0;
+    if (og.lastNight == null) og.lastNight = 0;
+    return og;
+  }
+
+  function groupOpen(st) {
+    return (st.night || 0) >= (GROUP.openNight || 3);
+  }
+
+  function groupDelta(st, delta, store) {
+    const applied = {};
+    const keys = Object.keys(delta || {});
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const v = Number(delta[k]) || 0;
+      if (!v) continue;
+      if (k === 'reputation') {
+        const before = st.reputation;
+        st.reputation = clamp(st.reputation + v, 0, 100);
+        applied.reputation = st.reputation - before;
+      } else if (k === 'gold' || k === 'food') {
+        const before = st[k];
+        st[k] = Math.max(0, st[k] + v);
+        applied[k] = st[k] - before;
+      } else if (k === 'intel') {
+        const og = ensureOwnerGroup(st);
+        const before = og.intel;
+        og.intel = Math.max(0, Math.min(GROUP.intelCap || 2, og.intel + v));
+        applied.intel = og.intel - before;
+      } else if (store) {
+        store[k] = (store[k] || 0) + v;
+        applied[k] = v;
+      }
+    }
+    return applied;
+  }
+
+  function groupDeltaText(delta) {
+    const labels = { gold: '金币', food: '食物', reputation: '声望', intel: '情报' };
+    const parts = [];
+    Object.keys(delta || {}).forEach(k => {
+      const v = Number(delta[k]) || 0;
+      if (v) parts.push(`${labels[k] || k} ${v > 0 ? '+' : ''}${v}`);
+    });
+    return parts.length ? parts.join(' · ') : '无属性变化';
+  }
+
+  function advanceOwnerGroup(st) {
+    const og = ensureOwnerGroup(st);
+    const night = st.night || 0;
+    if (night < 1 || og.lastNight >= night) return og;
+    const spec = GROUP;
+    const openNight = spec.openNight || 3;
+    const added = [];
+    const t = i => `07:${String(30 + ((night * 7 + i * 6) % 25)).padStart(2, '0')}`;
+    if (night < openNight) {
+      added.push({
+        id: `g${night}-mute`, night, cat: 'official', from: '区域管理处', room: '群公告', time: t(0),
+        text: `房主群仍处于禁言期，只保留早上的公告记录。第 ${openNight} 夜结算后解除禁言。`, actions: []
+      });
+    } else if (night === openNight) {
+      added.push({
+        id: `g${night}-unlock`, night, cat: 'official', from: '区域管理处', room: '群公告', time: t(0),
+        text: '【群公告】天一亮，房主群禁言正式解除。从现在起可以自由发言——别把自己的门牌和屋里人数发出去。', actions: []
+      });
+    }
+    if (night === 3) {
+      added.push({
+        id: `g${night}-reward`, night, cat: 'official', from: '区域管理处', room: '群公告', time: t(1),
+        text: '官方广播：即日起，处决一名想混入房间的伪人奖励 10 金币；各区设击杀榜，次日晨在本群公布。', actions: []
+      });
+    }
+    const board = st.killBoard || (st.settle && st.settle.killBoard);
+    if (board && Array.isArray(board.rows) && board.rows.length) {
+      const top = board.rows.slice(0, 3).map(r => `#${r.rank} ${r.name}${r.room ? '·' + r.room : ''}（${r.kills} 杀）`).join('；');
+      const mine = board.rows.find(r => r.you);
+      added.push({
+        id: `g${night}-board`, night, cat: 'official', from: '区域管理处', room: (board.area || 'C区') + '击杀榜', time: t(2),
+        text: `${board.area || 'C区'}最新击杀榜：${top}。` + (mine ? `${mine.name}以 ${mine.kills} 杀排第 ${mine.rank}。` : '你暂未上榜。'),
+        actions: [], board: true
+      });
+    }
+    const eligible = (spec.pool || []).filter(e => night >= (e.minNight || 1) && (!e.maxNight || night <= e.maxNight));
+    const ranked = eligible.map((e, i) => ({ e, h: groupHash(st.seed || 1, night * 131 + i, groupTextHash(e.key || ('p' + i)) & 0x7fffffff) }));
+    ranked.sort((a, b) => a.h - b.h);
+    const take = Math.min(spec.feedPerNight || 4, ranked.length);
+    for (let i = 0; i < take; i++) {
+      const e = ranked[i].e;
+      added.push({
+        id: `g${night}-${e.key}`, night, cat: e.cat || 'show', from: e.from || '匿名房主', room: e.room || '???', time: t(3 + i),
+        text: e.text || '', actions: (e.actions || []).map(a => JSON.parse(JSON.stringify(a)))
+      });
+    }
+    og.messages = og.messages.concat(added);
+    const max = spec.maxHistory || 48;
+    if (og.messages.length > max) og.messages = og.messages.slice(-max);
+    og.lastNight = night;
+    return og;
+  }
+
+  function ownerGroupInfo(st) {
+    const og = ensureOwnerGroup(st);
+    if ((st.night || 0) >= 1 && og.lastNight < st.night) advanceOwnerGroup(st);
+    const spec = GROUP;
+    const counts = {};
+    (spec.filters || []).forEach(f => { counts[f.id] = 0; });
+    og.messages.forEach(m => {
+      counts.all = (counts.all || 0) + 1;
+      if (m.cat != null) counts[m.cat] = (counts[m.cat] || 0) + 1;
+    });
+    const messages = og.messages.map(m => Object.assign({}, m, {
+      resolved: og.resolved[m.id] || null,
+      actions: (m.actions || []).map(a => Object.assign({}, a))
+    }));
+    return {
+      name: spec.name || 'C区房主群',
+      open: groupOpen(st),
+      openNight: spec.openNight || 3,
+      statusText: groupOpen(st) ? '已解禁 · 可以发言' : `禁言中 · 第 ${spec.openNight || 3} 夜结算后解禁`,
+      filters: (spec.filters || []).map(f => Object.assign({}, f)),
+      counts,
+      intel: og.intel || 0,
+      intelCap: spec.intelCap || 2,
+      lastIntelBonus: og.lastIntelBonus || 0,
+      messages,
+      lastNight: og.lastNight || 0,
+      actions: og.actions || 0
+    };
+  }
+
+  function ownerGroupAct(st, msgId, actionId) {
+    if (st.phase !== 'settle') return { ok: false, reason: '房主群消息要在天亮后的晨间处理' };
+    const og = ensureOwnerGroup(st);
+    if ((st.night || 0) >= 1 && og.lastNight < st.night) advanceOwnerGroup(st);
+    if (!groupOpen(st)) return { ok: false, reason: `房主群禁言中，第 ${GROUP.openNight || 3} 夜结算后解禁` };
+    const msg = og.messages.find(m => m.id === msgId);
+    if (!msg) return { ok: false, reason: '找不到这条群消息' };
+    if (og.resolved[msgId]) return { ok: false, reason: '这条消息你已经回应过了' };
+    const action = (msg.actions || []).find(a => a.id === actionId);
+    if (!action) return { ok: false, reason: '没有这个回应选项' };
+    const cost = action.cost || {};
+    const costKeys = Object.keys(cost);
+    for (let i = 0; i < costKeys.length; i++) {
+      const k = costKeys[i];
+      const need = Number(cost[k]) || 0;
+      if (need > 0 && (st[k] || 0) < need) {
+        return { ok: false, reason: (k === 'gold' ? '金币不够' : k === 'food' ? '食物不够' : (k === 'reputation' ? '声望不足' : '资源不足')) };
+      }
+    }
+    const costNeg = {};
+    costKeys.forEach(k => { costNeg[k] = -(Number(cost[k]) || 0); });
+    const delta = groupDelta(st, costNeg, {});
+    let reply = action.reply || '';
+    let gain = action.gain || {};
+    if (Array.isArray(action.outcomes) && action.outcomes.length) {
+      const pickIdx = groupHash(st.seed || 1, groupTextHash(msgId + ':' + actionId), (og.actions || 0) + 1) % action.outcomes.length;
+      const chosen = action.outcomes[pickIdx] || {};
+      reply = chosen.reply || reply;
+      gain = chosen.gain || {};
+    }
+    const got = groupDelta(st, gain, delta);
+    Object.keys(got).forEach(k => { delta[k] = (delta[k] || 0) + got[k]; });
+    og.resolved[msgId] = { actionId, label: action.label || actionId, reply, delta: Object.assign({}, delta), deltaText: groupDeltaText(delta), night: st.night };
+    og.actions = (og.actions || 0) + 1;
+    og.log.push({ night: st.night, msgId, actionId, label: action.label || actionId, delta: Object.assign({}, delta) });
+    if (og.log.length > 24) og.log = og.log.slice(-24);
+    track(st, 'owner_group_action', { msgId, actionId, delta: Object.assign({}, delta) });
+    return {
+      ok: true, msgId, actionId, label: action.label || actionId, reply,
+      delta, deltaText: groupDeltaText(delta), night: st.night
+    };
   }
 
   /* -------------------------------------------------------------- 造访客 */
@@ -898,6 +1104,10 @@
   /* -------------------------------------------------------------- 开始夜晚 */
   function startNight(st) {
     ensureDefense(st);
+    const og = ensureOwnerGroup(st);
+    const groupIntel = Math.min(GROUP.intelCap || 2, og.intel || 0);
+    if (groupIntel > 0) og.intel = Math.max(0, (og.intel || 0) - groupIntel);
+    og.lastIntelBonus = groupIntel;
     st.night += 1;
     const cfg = nightConfig(st.night);
     st.nightCfg = cfg;
@@ -915,7 +1125,8 @@
     st.recap = [];
     const scouts = ((st.house && st.house.humans) || []).filter(h => h.assignment === 'scout').length;
     st.alertBonus = Math.min(2, scouts);
-    st.alert = 3 + st.alertBonus;
+    st.groupAlertBonus = groupIntel;
+    st.alert = 3 + st.alertBonus + groupIntel;
     st.ammo = D.ECONOMY.ammo.shotgunPerNight;
 
     /* 官方播报 */
@@ -2327,6 +2538,7 @@
     st.stats.nightsSurvived += 1;
     const killBoard = st.night >= 3 ? makeKillBoard(st) : null;
     st.killBoard = killBoard;
+    advanceOwnerGroup(st);
 
     const total = st.stats.decisions || 1;
     const correctRate = st.stats.correct / total;
@@ -2553,6 +2765,7 @@
     ensureBuilding, currentFloor, floorDef, floorUnlocked, nextFloorDef, switchFloor,
     floorCount, floorImpostorCount, floorTurretCount, turretCapacity, overCapacity,
     buildingSummary, moveHumanFloor, floorBedCapacity,
+    ensureOwnerGroup, groupOpen, advanceOwnerGroup, ownerGroupInfo, ownerGroupAct,
     turretLevel, turretTotalAmmo, addTurretAmmo, combatBonus, resolveDefense,
     searchlightActive, turretUpgradeInfo,
     expeditionInfo, launchExpedition, resolveExpedition,

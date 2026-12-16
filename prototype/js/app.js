@@ -31,7 +31,8 @@
     holdRaf: 0,
     expTeam: [],
     expPlan: null,
-    expMap: 'supermarket'
+    expMap: 'supermarket',
+    groupFilter: 'all'
   };
   let paleTimer = null;
   let paleSaveAcc = 0;
@@ -675,6 +676,7 @@
     renderResidents();
     renderShop();
     renderExpedition();
+    renderOwnerGroup();
     el('next-night-no').textContent = st.night + 1;
     el('btn-next-night').textContent = '进入第 ' + (st.night + 1) + ' 夜';
   }
@@ -767,6 +769,75 @@
     renderResidents();
     renderShop();
     renderExpedition();
+    renderOwnerGroup();
+    save();
+  }
+
+  /* ------------------------------------------------------------ M7 房主群 */
+  function groupActionLabel(a) {
+    const cost = a.cost || {};
+    const parts = [];
+    if (cost.gold) parts.push(`-${cost.gold} 金币`);
+    if (cost.food) parts.push(`-${cost.food} 食物`);
+    return esc(a.label || a.id) + (parts.length ? `（${parts.join(' · ')}）` : '');
+  }
+
+  function renderOwnerGroup() {
+    const wrap = el('dawn-owner-group');
+    if (!wrap || !st || !KN.ownerGroupInfo) return;
+    const info = KN.ownerGroupInfo(st);
+    const filters = info.filters || [];
+    if (!filters.some(f => f.id === ui.groupFilter)) ui.groupFilter = 'all';
+    const filter = ui.groupFilter || 'all';
+    const msgs = info.messages.filter(m => filter === 'all' || m.cat === filter);
+    const chips = filters.map(f =>
+      `<button class="group-chip ${f.id === filter ? 'active' : ''}" data-group-filter="${esc(f.id)}">${esc(f.name)}<span>${info.counts[f.id] || 0}</span></button>`
+    ).join('');
+    const feed = msgs.map(m => {
+      const res = m.resolved;
+      const actions = m.actions || [];
+      let foot = '';
+      if (actions.length) {
+        if (res) {
+          foot = `<div class="group-resolved"><span>你的回应：${esc(res.label)}</span><p>${esc(res.reply || '')}</p><small>${esc(res.deltaText || '')}</small></div>`;
+        } else if (info.open) {
+          foot = `<div class="group-actions">${actions.map(a => {
+            const cost = a.cost || {};
+            const poor = Object.keys(cost).some(k => (st[k] || 0) < (cost[k] || 0));
+            return `<button class="group-act" data-group-msg="${esc(m.id)}" data-group-act="${esc(a.id)}" ${poor ? 'disabled title="资源不足"' : ''}>${groupActionLabel(a)}</button>`;
+          }).join('')}</div>`;
+        }
+      }
+      return `<div class="group-msg ${esc(m.cat || '')} ${res ? 'resolved' : ''} ${actions.length && info.open ? 'actionable' : ''}">
+        <div class="group-meta"><b>${esc(m.from || '匿名房主')}</b><span>${esc(m.room || '')}</span><time>${esc(m.time || '')}</time></div>
+        <p class="group-text">${esc(m.text || '')}</p>${foot}</div>`;
+    }).join('');
+    const empty = !msgs.length ? '<p class="group-empty">这个分类下暂时没有消息。</p>' : '';
+    const intel = info.intel > 0 ? ` · 待转化观察 +${Math.min(info.intelCap, info.intel)}` : '';
+    wrap.innerHTML = `<div class="exp-head group-head"><span>${esc(info.name)}</span><small>${esc(info.statusText)}${intel}</small></div>
+      <div class="group-chips">${chips}</div>
+      <div class="group-feed" id="group-feed">${feed}${empty}</div>
+      <p class="group-note">${info.open ? '每条消息只能回应一次；情报会在下一夜开始时转化为观察点。' : `第 ${info.openNight} 夜结算后解除禁言；现在只能翻看公告。`}</p>`;
+    const scrollFeed = () => {
+      const feedEl = el('group-feed');
+      if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
+    };
+    scrollFeed();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scrollFeed);
+  }
+
+  function onGroupAction(msgId, actionId) {
+    if (!st || !KN.ownerGroupAct) return;
+    const r = KN.ownerGroupAct(st, msgId, actionId);
+    if (!r || !r.ok) {
+      if (r && r.reason) toast(r.reason);
+      return;
+    }
+    toast(`${r.deltaText} · 已回应`, 2600);
+    SFX.play('click', 480);
+    renderHUD();
+    renderShop();
+    renderOwnerGroup();
     save();
   }
 
@@ -1250,6 +1321,7 @@
     SFX.play('click', 640);
     renderHUD();
     renderShop();
+    renderOwnerGroup();
     save();
   }
 
@@ -1261,6 +1333,7 @@
     renderHUD();
     renderResidents();
     renderShop();
+    renderOwnerGroup();
     save();
   }
 
@@ -1432,6 +1505,18 @@
       }
       const launch = e.target.closest('[data-exp-launch]');
       if (launch && !launch.disabled) onExpeditionLaunch();
+    });
+
+    const groupWrap = el('dawn-owner-group');
+    if (groupWrap) groupWrap.addEventListener('click', e => {
+      const filterBtn = e.target.closest('[data-group-filter]');
+      if (filterBtn) {
+        ui.groupFilter = filterBtn.dataset.groupFilter;
+        renderOwnerGroup();
+        return;
+      }
+      const actBtn = e.target.closest('[data-group-act]');
+      if (actBtn && !actBtn.disabled) onGroupAction(actBtn.dataset.groupMsg, actBtn.dataset.groupAct);
     });
 
     el('btn-mute').addEventListener('click', () => {
