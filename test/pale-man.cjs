@@ -66,7 +66,7 @@ function runToPale(seed, now) {
   assert(pm.truthful === true, '如实回答标记 truthful=true');
   assert(pm.loss.humans === 0 && pm.loss.door === 0, '安全离开无损失');
   assert(st.house.humans.length === 1, '住客保留');
-  assert(pm.nextVisitNight === 5, '下次拜访安排在第 5 夜');
+  assert(pm.nextVisitNight === 4, '下次拜访安排在第 4 夜（两天后）');
   assert(pm.nextVisitNeed === 2, '下次要求至少 2 名住客');
 }
 

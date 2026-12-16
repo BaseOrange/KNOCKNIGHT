@@ -892,23 +892,101 @@
     return !!(st && st.phase === 'pale_man' && st.paleMan && !st.paleMan.resolved);
   }
 
-  function beginPaleMan(st, now) {
+  function paleRequirement(st, pm) {
+    const test = pm && pm.test;
+    if (!test) return null;
+    const humans = st.house.humans ? st.house.humans.length : 0;
+    const impostors = st.house.impostors || 0;
+    const noImpostors = !!test.noImpostors;
+    return {
+      need: test.need,
+      noImpostors,
+      humans,
+      impostors,
+      met: humans >= test.need && (!noImpostors || impostors === 0)
+    };
+  }
+
+  function beginPaleMan(st, now, mode) {
     const t = now == null ? Date.now() : now;
     const prev = st.paleMan;
+    const m = mode || 'first';
+    const schedule = PALE.schedule || [];
+    let test = null;
+    let testIndex = null;
+    let heading = '这不是普通访客';
+    let prompt = PALE.prompt || '';
+    let question = PALE.question || '';
+    let options = (PALE.options || []).map(o => Object.assign({}, o));
+    let openedTitle = '他俯下身，看着你';
+    let openedText = '门外站着一个高得离谱的男人。西装笔挺，脸色苍白，头顶几乎触到走廊的天花板。他很有礼貌地低下头。';
+
+    if (m === 'revisit') {
+      testIndex = prev && prev.nextTestIndex != null ? prev.nextTestIndex : 0;
+      const planned = schedule[testIndex] || {
+        night: st.night + (PALE.revisitDelayNights || 2),
+        need: PALE.revisitNeed || 2,
+        noImpostors: false,
+        heading: '他又来了',
+        prompt: '门外传来有节奏的敲门声。系统提示：神秘访客抵达。请在 30 秒内开门迎接，否则访客将无视防御强行进入。',
+        question: '这间屋子里有两位或以上的住客吗？'
+      };
+      test = { need: planned.need, noImpostors: !!planned.noImpostors, night: planned.night };
+      heading = planned.heading || '他又来了';
+      prompt = planned.prompt;
+      question = planned.question;
+      options = [
+        {
+          id: 'yes',
+          label: '做到了。屋里有至少 ' + test.need + ' 名住客' + (test.noImpostors ? '，没有伪人' : '') + '。'
+        },
+        { id: 'no', label: '还没做到。' },
+        { id: 'silence', label: '沉默，不回答。' }
+      ];
+      openedTitle = '他的视线越过你';
+      openedText = '门外还是那个高得离谱的男人。这一次，他没有寒暄。他的视线越过你的肩膀，慢慢清点着屋里的人数。';
+    } else if (m === 'boss') {
+      test = {
+        need: PALE.bossNeed || 4,
+        noImpostors: PALE.bossNoImpostors !== false,
+        night: PALE.bossNight || 7
+      };
+      heading = '第 7 夜 · Boss 夜';
+      prompt = PALE.bossPrompt || '第 7 夜结算后，门外传来了缓慢的脚步声。系统提示：苍白男试炼。请在 30 秒内开门迎接，否则他将强行进入。';
+      question = PALE.bossQuestion || '第 7 夜的试炼：让我看到四位住客，而且屋里不能有任何一个伪人。你做到了吗？';
+      options = [
+        {
+          id: 'yes',
+          label: '我做到了。屋里有至少 ' + test.need + ' 名住客' + (test.noImpostors ? '，没有伪人' : '') + '。'
+        },
+        { id: 'no', label: '我没有达到要求。' },
+        { id: 'silence', label: '沉默，不回答。' }
+      ];
+      openedTitle = '他站在门外，没有笑';
+      openedText = '走廊里的灯全灭了。门外的苍白男人比上次更近，几乎贴着门缝。他的声音很轻，却没有留下任何拒绝的余地。';
+    }
+
+    const carryVisit = m === 'boss' && prev;
     st.phase = 'pale_man';
     st.paleMan = {
       active: true,
       resolved: false,
       running: true,
       opened: false,
+      mode: m,
       visit: prev && prev.visit ? prev.visit + 1 : 1,
       night: st.night,
+      test,
+      testIndex,
+      heading,
+      openedTitle,
+      openedText,
       startedAt: t,
       totalMs: PALE.durationMs,
       remainingMs: PALE.durationMs,
-      prompt: PALE.prompt,
-      question: PALE.question,
-      options: (PALE.options || []).map(o => Object.assign({}, o)),
+      prompt,
+      question,
+      options,
       answer: null,
       outcome: null,
       title: '',
@@ -917,11 +995,15 @@
       loss: { humans: 0, door: 0 },
       forcedEntry: false,
       truthful: null,
-      nextVisitNight: null,
-      willReturn: false,
+      nextVisitNight: carryVisit ? prev.nextVisitNight || null : null,
+      nextVisitNeed: carryVisit ? prev.nextVisitNeed || null : null,
+      nextVisitNoImpostors: carryVisit ? !!prev.nextVisitNoImpostors : false,
+      nextTestIndex: carryVisit ? prev.nextTestIndex : null,
+      willReturn: carryVisit ? !!prev.willReturn : false,
+      bossCleared: false,
       resolvedAt: null
     };
-    track(st, 'pale_man_start', { night: st.night, remainingMs: PALE.durationMs });
+    track(st, 'pale_man_start', { night: st.night, mode: m, remainingMs: PALE.durationMs });
     return st.paleMan;
   }
 
@@ -1015,52 +1097,117 @@
     pm.startedAt = null;
     pm.answer = reason === 'yes' || reason === 'no' ? reason : (reason === 'silence' ? 'silence' : null);
     pm.resolvedAt = now == null ? Date.now() : now;
-    const others = st.house.humans.length;
-    const hasOthers = others > 0;
+    const mode = pm.mode || 'first';
 
-    if (reason === 'yes' && hasOthers) {
-      pm.outcome = 'covered';
-      pm.truthful = true;
-      pm.title = '他失望地离开了';
-      pm.text = '“那您可真是幸运啊，林川先生。希望您下次还能这么幸运。”他往屋里扫了一眼，像是清点了每一张脸。“两天后我还会再来。希望到时候，这间屋子里能有两位或以上的住客。”说完，他鞠了一躬，退进走廊的黑暗里。';
-    } else if (reason === 'no' && hasOthers) {
-      pm.outcome = 'lie';
-      pm.truthful = false;
-      pm.title = '他看穿了你的谎话';
-      pm.text = '“您在说谎。”他的笑容没有变，门闩却自己弹开了。他跨进门，低头点了一个人的名字。那人被带进走廊时没有发出声音。他离开前替你把门轻轻带上。“两天后见，林川先生。”';
-      paleManForceEntry(st, pm, 2);
-    } else if (reason === 'yes' && !hasOthers) {
-      pm.outcome = 'lie';
-      pm.truthful = false;
-      pm.title = '他看穿了你的谎话';
-      pm.text = '“屋里还有人？”他偏了偏头，笑容慢慢消失了。“您在骗我。”他跨进门，屋里空无一人。门在他身后合上。';
-      paleManForceEntry(st, pm, 2);
-    } else if (reason === 'no' && !hasOthers) {
-      pm.outcome = 'uncovered';
-      pm.truthful = true;
-      pm.title = '门没有替你挡住他';
-      pm.text = '“太遗憾了。”他俯下身，苍白的脸贴近门缝。屋里没有别人能替你回答。那一夜之后，走廊里安静了很久。';
-      paleManForceEntry(st, pm, 4);
-    } else if (reason === 'silence') {
-      pm.outcome = 'silence';
-      pm.truthful = null;
-      pm.title = '沉默也是一种回答';
-      pm.text = '你没有回答。他等了三秒，门闩从里面弹开了。他跨过门槛，在屋里站了一会儿，才慢慢转过身。门框上留下了一道很深的裂口。';
-      paleManForceEntry(st, pm, 4);
+    if (mode === 'first') {
+      const others = st.house.humans.length;
+      const hasOthers = others > 0;
+
+      if (reason === 'yes' && hasOthers) {
+        pm.outcome = 'covered';
+        pm.truthful = true;
+        pm.title = '他失望地离开了';
+        pm.text = '“那您可真是幸运啊，林川先生。希望您下次还能这么幸运。”他往屋里扫了一眼，像是清点了每一张脸。“两天后我还会再来。希望到时候，这间屋子里能有两位或以上的住客。”说完，他鞠了一躬，退进走廊的黑暗里。';
+      } else if (reason === 'no' && hasOthers) {
+        pm.outcome = 'lie';
+        pm.truthful = false;
+        pm.title = '他看穿了你的谎话';
+        pm.text = '“您在说谎。”他的笑容没有变，门闩却自己弹开了。他跨进门，低头点了一个人的名字。那人被带进走廊时没有发出声音。他离开前替你把门轻轻带上。“两天后见，林川先生。”';
+        paleManForceEntry(st, pm, 2);
+      } else if (reason === 'yes' && !hasOthers) {
+        pm.outcome = 'lie';
+        pm.truthful = false;
+        pm.title = '他看穿了你的谎话';
+        pm.text = '“屋里还有人？”他偏了偏头，笑容慢慢消失了。“您在骗我。”他跨进门，屋里空无一人。门在他身后合上。';
+        paleManForceEntry(st, pm, 2);
+      } else if (reason === 'no' && !hasOthers) {
+        pm.outcome = 'uncovered';
+        pm.truthful = true;
+        pm.title = '门没有替你挡住他';
+        pm.text = '“太遗憾了。”他俯下身，苍白的脸贴近门缝。屋里没有别人能替你回答。那一夜之后，走廊里安静了很久。';
+        paleManForceEntry(st, pm, 4);
+      } else if (reason === 'silence') {
+        pm.outcome = 'silence';
+        pm.truthful = null;
+        pm.title = '沉默也是一种回答';
+        pm.text = '你没有回答。他等了三秒，门闩从里面弹开了。他跨过门槛，在屋里站了一会儿，才慢慢转过身。门框上留下了一道很深的裂口。';
+        paleManForceEntry(st, pm, 4);
+      } else {
+        /* timeout：30 秒内没有开门，无视防御强行进入 */
+        pm.outcome = 'timeout';
+        pm.truthful = null;
+        pm.title = '三十秒到了';
+        pm.text = '倒计时归零。门锁发出一声很轻的脆响，门自己开了。他低头跨进屋里，视线越过你，落在屋里其他人身上。等他离开时，门框已经裂开，屋里少了一个人。';
+        paleManForceEntry(st, pm, 4);
+      }
+
+      if (!st.over) {
+        const firstTest = (PALE.schedule || [])[0];
+        if (firstTest) {
+          pm.nextVisitNight = firstTest.night;
+          pm.nextVisitNeed = firstTest.need;
+          pm.nextVisitNoImpostors = !!firstTest.noImpostors;
+          pm.nextTestIndex = 0;
+        } else {
+          pm.nextVisitNight = st.night + (PALE.revisitDelayNights || 2);
+          pm.nextVisitNeed = PALE.revisitNeed || 2;
+          pm.nextVisitNoImpostors = false;
+          pm.nextTestIndex = 0;
+        }
+        pm.willReturn = true;
+      }
     } else {
-      /* timeout：30 秒内没有开门，无视防御强行进入 */
-      pm.outcome = 'timeout';
-      pm.truthful = null;
-      pm.title = '三十秒到了';
-      pm.text = '倒计时归零。门锁发出一声很轻的脆响，门自己开了。他低头跨进屋里，视线越过你，落在屋里其他人身上。等他离开时，门框已经裂开，屋里少了一个人。';
-      paleManForceEntry(st, pm, 4);
+      const req = paleRequirement(st, pm) || { need: 0, noImpostors: false, humans: 0, impostors: 0, met: false };
+      const passed = reason === 'yes' && req.met;
+
+      if (passed) {
+        pm.truthful = true;
+        if (mode === 'boss') {
+          pm.outcome = 'boss_passed';
+          pm.title = '第 7 夜试炼：通过';
+          pm.text = '“真让人意外……四位住客，没有哪怕一个伪人。”他微微颔首，“您通过了第 7 夜的试炼。”';
+          pm.consequences.push('第 7 夜 Boss 试炼通过。');
+          pm.bossCleared = true;
+        } else {
+          pm.outcome = 'test_passed';
+          pm.title = '您通过了测试';
+          const nextIdx = (pm.testIndex == null ? 0 : pm.testIndex) + 1;
+          const nextTest = (PALE.schedule || [])[nextIdx];
+          if (nextTest) {
+            pm.nextTestIndex = nextIdx;
+            pm.nextVisitNight = nextTest.night;
+            pm.nextVisitNeed = nextTest.need;
+            pm.nextVisitNoImpostors = !!nextTest.noImpostors;
+            pm.willReturn = true;
+            pm.text = '“恭喜您还活着，林川先生。看来您已经习惯了这个检查。”他顿了顿，“下一次，我要看到 ' + nextTest.need + ' 名住客' + (nextTest.noImpostors ? '，而且不能有任何一个伪人' : '') + '。' + (nextTest.gapDays || 5) + ' 天后，我再来。”';
+          } else {
+            pm.nextTestIndex = null;
+            pm.nextVisitNight = null;
+            pm.nextVisitNeed = null;
+            pm.nextVisitNoImpostors = false;
+            pm.willReturn = false;
+            pm.text = '“恭喜您还活着，林川先生。您已经通过了所有的测试。”他最后看了一眼屋里的人，转身走进走廊的黑暗。';
+          }
+        }
+      } else {
+        pm.outcome = mode === 'boss' ? 'boss_failed' : 'test_failed';
+        pm.truthful = reason === 'yes' ? req.met : reason === 'no' ? !req.met : null;
+        pm.title = mode === 'boss' ? '第 7 夜试炼：失败' : '您没有通过测试';
+        pm.text = '“很遗憾。没有达到要求的人，不能继续留在这里。”他没有提高音量，只是抬起眼。门缝里的黑暗漫了进来。';
+        pm.consequences.push('本次要求：住客 ≥ ' + req.need + (req.noImpostors ? '，且屋内伪人 0' : ''));
+        pm.consequences.push('当时屋内：住客 ' + req.humans + '，伪人 ' + req.impostors);
+        if (reason === 'timeout') pm.consequences.push('你没有在三十秒内开门。');
+        if (!st.over) {
+          st.over = {
+            type: 'pale_man',
+            text: mode === 'boss'
+              ? '你没有通过第 7 夜的试炼。走廊的灯灭了下去，门再也没有被推开。'
+              : '你没有通过苍白男的测试。走廊的灯灭了下去，门再也没有被推开。'
+          };
+        }
+      }
     }
 
-    if (!st.over) {
-      pm.nextVisitNight = st.night + (PALE.revisitDelayNights || 3);
-      pm.willReturn = true;
-      pm.nextVisitNeed = PALE.revisitNeed || 2;
-    }
     pm.active = false;
     pm.hidImpostor = st.house.impostors > 0;
     track(st, 'pale_man_resolve', {
@@ -1747,10 +1894,27 @@
   }
 
   function nextNight(st) {
-    /* 第 2 夜结算后、进入第 3 夜前：苍白男强制事件 */
+    if (!st) return null;
+    if (st.over) return { over: true };
+    if (st.phase === 'pale_man' && st.paleMan && st.paleMan.resolved) {
+      return leavePaleMan(st);
+    }
+    /* 第 2 夜结算后、进入第 3 夜前：苍白男首次强制事件 */
     if (st.night === PALE.triggerAfterNight && (!st.paleMan || !st.paleMan.resolved)) {
-      if (!st.paleMan) beginPaleMan(st);
+      if (!st.paleMan) beginPaleMan(st, undefined, 'first');
       return { paleMan: true, event: st.paleMan };
+    }
+    /* 原著的复访测试：第 4 夜 2 名住客，之后第 9/14/29 夜递增 */
+    if (st.paleMan && st.paleMan.resolved && st.paleMan.willReturn &&
+        st.paleMan.nextVisitNight === st.night + 1) {
+      const pm = beginPaleMan(st, undefined, 'revisit');
+      return { paleMan: true, event: pm };
+    }
+    /* 第 7 夜结算后：Boss 夜 · 苍白男试炼（不吞掉已排定的复访） */
+    if (PALE.bossNight && st.night === PALE.bossNight &&
+        !(st.paleMan && st.paleMan.bossCleared)) {
+      const pm = beginPaleMan(st, undefined, 'boss');
+      return { paleMan: true, event: pm };
     }
     st.phase = 'night';
     st.result = null;
@@ -1767,7 +1931,7 @@
     roomCount, autoRoom, assignRoom, roomSummary, toxinChance, pickKillVictim, toxinKillChance,
     turretLevel, turretTotalAmmo, combatBonus, resolveDefense,
     beginPaleMan, paleManTick, paleManElapse, paleManPause, paleManResume,
-    paleManOpen, paleManAnswer, resolvePaleMan, leavePaleMan, paleManActive,
+    paleManOpen, paleManAnswer, resolvePaleMan, leavePaleMan, paleManActive, paleRequirement,
     current, track, D
   };
 });

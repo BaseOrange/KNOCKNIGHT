@@ -84,7 +84,7 @@ function check(name, cond, extra) {
   await sleep(500);
   check('回答后有结果', await js(`!document.getElementById('pm-result').classList.contains('hidden')`) === true);
   check('如实回答安全离开', (await txt('#pm-result-title')).includes('答对了'), await txt('#pm-result-title'));
-  check('结果标出下次第 5 夜', (await txt('#pm-result-lines')).includes('第 5 夜'), await txt('#pm-result-lines'));
+  check('结果标出下次第 4 夜', (await txt('#pm-result-lines')).includes('第 4 夜'), await txt('#pm-result-lines'));
   check('按钮为进入第 3 夜', (await txt('#pm-continue')) === '进入第 3 夜', await txt('#pm-continue'));
   await shot(OUT + '/m4-pale-result.png');
 

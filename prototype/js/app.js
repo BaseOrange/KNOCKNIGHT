@@ -736,6 +736,7 @@
     const openWrap = el('pm-open-wrap');
     const qWrap = el('pm-question-wrap');
     const result = el('pm-result');
+    const reqBox = el('pm-requirement');
 
     if (pm.resolved) {
       timerWrap.classList.add('hidden');
@@ -744,18 +745,30 @@
       result.classList.remove('hidden');
       el('pm-title').textContent = pm.title || '他离开了';
       el('pm-text').textContent = pm.text || '';
-      el('pm-result-title').textContent = pm.outcome === 'covered'
-        ? '这一夜，你答对了'
-        : pm.outcome === 'timeout'
-          ? '你没有在三十秒内开门'
-          : '他没有相信你';
+      const resultTitles = {
+        covered: '这一夜，你答对了',
+        timeout: '你没有在三十秒内开门',
+        test_passed: '你通过了测试',
+        test_failed: '你没有通过测试',
+        boss_passed: '第 7 夜试炼通过',
+        boss_failed: '第 7 夜试炼失败'
+      };
+      el('pm-result-title').textContent = resultTitles[pm.outcome] || '他没有相信你';
       el('pm-result-text').textContent = pm.outcome === 'covered'
         ? '他失望地离开了。屋里的人暂时安全。'
-        : st.over
-          ? '走廊里没有留下任何东西。'
-          : '代价已经发生。';
+        : (pm.outcome === 'test_passed' || pm.outcome === 'boss_passed')
+          ? '他记住了这个答案，也记住了屋里的人数。'
+          : (pm.outcome === 'test_failed' || pm.outcome === 'boss_failed')
+            ? '没有通过测试的人，没有下一次了。'
+            : pm.outcome === 'timeout'
+              ? '三十秒到了。门外没有留下任何东西。'
+              : st.over
+                ? '走廊里没有留下任何东西。'
+                : '代价已经发生。';
       const lines = (pm.consequences || []).slice();
-      if (pm.nextVisitNight) lines.push(`他将在第 ${pm.nextVisitNight} 夜再次来访（要求 ≥ ${pm.nextVisitNeed || 2} 名住客）。`);
+      if (!st.over && pm.nextVisitNight) {
+        lines.push(`他将在第 ${pm.nextVisitNight} 夜再次来访（要求 ≥ ${pm.nextVisitNeed || 2} 名住客${pm.nextVisitNoImpostors ? '，且屋内没有伪人' : ''}）。`);
+      }
       if (pm.truthful === true) lines.push('回答与屋里的实际情况一致。');
       if (pm.truthful === false) lines.push('回答与屋里的实际情况不一致。');
       el('pm-result-lines').innerHTML = lines.map(t => `<li>${t}</li>`).join('');
@@ -764,9 +777,11 @@
       return;
     }
 
-    el('pm-title').textContent = pm.opened ? '他俯下身，看着你' : '这不是普通访客';
+    el('pm-title').textContent = pm.opened
+      ? (pm.openedTitle || '他俯下身，看着你')
+      : (pm.heading || '这不是普通访客');
     el('pm-text').textContent = pm.opened
-      ? '门外站着一个高得离谱的男人。西装笔挺，脸色苍白，头顶几乎触到走廊的天花板。他很有礼貌地低下头。'
+      ? (pm.openedText || '门外站着一个高得离谱的男人。西装笔挺，脸色苍白，头顶几乎触到走廊的天花板。他很有礼貌地低下头。')
       : pm.prompt;
     result.classList.add('hidden');
     if (pm.opened) {
@@ -774,12 +789,23 @@
       openWrap.classList.add('hidden');
       qWrap.classList.remove('hidden');
       el('pm-question').textContent = pm.question;
+      const req = KN.paleRequirement(st, pm);
+      if (req) {
+        reqBox.classList.remove('hidden');
+        reqBox.classList.toggle('met', req.met);
+        reqBox.classList.toggle('miss', !req.met);
+        reqBox.textContent = `本次核验：住客 ≥ ${req.need}${req.noImpostors ? ' · 屋内伪人 0' : ''} ｜ 当前：住客 ${req.humans} · 伪人 ${req.impostors}`;
+      } else {
+        reqBox.classList.add('hidden');
+        reqBox.classList.remove('met', 'miss');
+      }
       el('pm-options').innerHTML = (pm.options || []).map(o =>
         `<button class="pale-opt" data-pm-answer="${o.id}">${o.label}</button>`).join('');
     } else {
       timerWrap.classList.remove('hidden');
       openWrap.classList.remove('hidden');
       qWrap.classList.add('hidden');
+      reqBox.classList.add('hidden');
       updatePaleTimerUI();
     }
   }
@@ -851,7 +877,9 @@
     const pm = KN.paleManAnswer(st, optionId, Date.now());
     save();
     renderPaleMan();
-    if (pm && pm.resolved) SFX.play(pm.outcome === 'covered' ? 'dawn' : 'door');
+    if (pm && pm.resolved) {
+      SFX.play(['covered', 'test_passed', 'boss_passed'].includes(pm.outcome) ? 'dawn' : 'door');
+    }
   }
 
   function continueFromPaleMan() {

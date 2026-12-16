@@ -684,8 +684,39 @@
       { id: 'no', label: '没有。只有我一个。' },
       { id: 'silence', label: '沉默，不回答。' }
     ],
-    revisitDelayNights: 3,
+    revisitDelayNights: 2,
     revisitNeed: 2,
+    schedule: [
+      {
+        night: 4, need: 2, noImpostors: false, gapDays: 2,
+        heading: '两天后，他又来了',
+        prompt: '两天后。门外又传来有节奏的敲门声。系统提示：神秘访客抵达。请在 30 秒内开门迎接，否则访客将无视防御强行进入。',
+        question: '林川先生，两天前我说过会再来。现在，这间屋子里有两位或以上的住客吗？'
+      },
+      {
+        night: 9, need: 4, noImpostors: true, gapDays: 5,
+        heading: '五天后，第二次测试',
+        prompt: '五天后。门外的走廊比往常更安静。系统提示：神秘访客抵达。请在 30 秒内开门迎接，否则访客将无视防御强行进入。',
+        question: '五天了。屋里要有四位住客，而且这四个人里，不能有任何一个伪人。您做到了吗？'
+      },
+      {
+        night: 14, need: 10, noImpostors: true, gapDays: 5,
+        heading: '五天后，第三次测试',
+        prompt: '五天后。敲门声不疾不徐，像是早已知道屋里的人数。系统提示：神秘访客抵达。请在 30 秒内开门迎接，否则访客将无视防御强行进入。',
+        question: '这一次，我要看到十位住客，其中不能有任何一个伪人。您做到了吗？'
+      },
+      {
+        night: 29, need: 30, noImpostors: true, gapDays: 15,
+        heading: '十五天后，最后的测试',
+        prompt: '十五天后。走廊尽头那个高得离谱的身影再次抬起手。系统提示：神秘访客抵达。请在 30 秒内开门迎接，否则访客将无视防御强行进入。',
+        question: '三十位住客，一个伪人都不许有。这是最后的测试。您做到了吗？'
+      }
+    ],
+    bossNight: 7,
+    bossNeed: 4,
+    bossNoImpostors: true,
+    bossPrompt: '第 7 夜结算后，走廊里的灯忽然全灭了。脚步声停在门外——比任何访客都更轻、更慢。系统提示：第 7 夜 Boss · 苍白男试炼。请在 30 秒内开门迎接，否则他将强行进入。',
+    bossQuestion: '第 7 夜的试炼：让我看到四位住客，而且屋里不能有任何一个伪人。你做到了吗？',
     portrait: 'assets/art/pale-man.png'
   };
 
