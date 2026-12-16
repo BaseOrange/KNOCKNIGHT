@@ -121,6 +121,7 @@
     el('door-label').textContent = dl.name + ' ' + Math.max(0, Math.round(st.door.hp)) + '/' + st.door.max;
     renderResidents();
     renderOfficialRaid();
+    renderResistance();
   }
 
   /* --------------------------------------------------------- 屋里的人 */
@@ -679,6 +680,7 @@
     renderExpedition();
     renderOwnerGroup();
     renderOfficialRaid();
+    renderResistance();
     el('next-night-no').textContent = st.night + 1;
     el('btn-next-night').textContent = '进入第 ' + (st.night + 1) + ' 夜';
   }
@@ -918,6 +920,58 @@
     renderShop();
     renderOwnerGroup();
     syncDawnRaidRows();
+    save();
+  }
+
+  /* ------------------------------------------------------- M7 反抗军联络 */
+  function renderResistance() {
+    const wrap = el('dawn-resistance');
+    if (!wrap || !st || !KN.resistanceInfo) return;
+    const info = KN.resistanceInfo(st);
+    if (!info) { wrap.innerHTML = ''; return; }
+    const options = (info.options || []).map(o => `
+      <div class="raid-option">
+        <button class="raid-act${o.danger ? ' danger' : ''}" data-res-act="${esc(o.id)}"${o.disabled ? ' disabled title="' + esc(o.reason || '') + '"' : ''}>${esc(o.label || o.id)}</button>
+        <small>${esc(o.hint || '')}${o.disabled && o.reason ? ' · ' + esc(o.reason) : ''}</small>
+      </div>`).join('');
+    let body = '';
+    if (info.mode === 'radio') {
+      const status = `<div class="res-radio-line">
+          <span>频道 ${esc(info.channel || '9527')}</span>
+          <b>${info.installed ? (info.listenedThisNight ? '今夜已收听' : '等待收听') : '尚未安装收音机'}</b>
+          <small>${info.buff ? `下夜初始观察 +${esc(info.alertBonus)} 已就绪` : (info.heard ? `已收听 ${info.heard} 次` : '')}</small>
+        </div>`;
+      const hist = [];
+      if (info.contactSummary) hist.push(`<p><b>此前接触：</b>${esc(info.contactSummary.label)}${info.contactSummary.deltaText && info.contactSummary.deltaText !== '无属性变化' ? `（${esc(info.contactSummary.deltaText)}）` : ''}</p>`);
+      if (info.convoySummary) hist.push(`<p><b>车队处置：</b>${esc(info.convoySummary.label)}${info.convoySummary.deltaText && info.convoySummary.deltaText !== '无属性变化' ? `（${esc(info.convoySummary.deltaText)}）` : ''}</p>`);
+      body = status + (hist.length ? `<div class="res-history">${hist.join('')}</div>` : '') + (options ? `<div class="raid-options">${options}</div>` : '');
+    } else {
+      body = `<div class="raid-options">${options}</div>`;
+    }
+    wrap.innerHTML = `<div class="raid-head">
+        <div><span class="raid-kicker">${esc(info.speaker || '反抗军')} · 势力联络</span><h3>${esc(info.title || '反抗军联络')}</h3></div>
+        <span class="raid-tag ${info.active ? '' : 'done'}">${esc(info.statusText || '')}</span>
+      </div>
+      <p class="raid-intro">${esc(info.intro || '')}</p>
+      <p class="raid-detail">${esc(info.detail || '')}</p>
+      ${body}
+      <p class="raid-note">${esc(info.note || '')}</p>`;
+  }
+
+  function onResistanceAct(actionId) {
+    if (!st || !KN.resistanceAct) return;
+    const r = KN.resistanceAct(st, actionId);
+    if (!r || !r.ok) {
+      if (r && r.reason) toast(r.reason);
+      return;
+    }
+    const suffix = r.deltaText && r.deltaText !== '无属性变化' ? `（${r.deltaText}）` : '';
+    toast((r.text || '已处理') + suffix, 3200);
+    SFX.play('click', 560);
+    renderHUD();
+    renderShop();
+    renderOwnerGroup();
+    renderResistance();
     save();
   }
 
@@ -1603,6 +1657,12 @@
     if (raidWrap) raidWrap.addEventListener('click', e => {
       const actBtn = e.target.closest('[data-raid-act]');
       if (actBtn && !actBtn.disabled) onOfficialRaidAct(actBtn.dataset.raidAct);
+    });
+
+    const resWrap = el('dawn-resistance');
+    if (resWrap) resWrap.addEventListener('click', e => {
+      const actBtn = e.target.closest('[data-res-act]');
+      if (actBtn && !actBtn.disabled) onResistanceAct(actBtn.dataset.resAct);
     });
 
     el('btn-mute').addEventListener('click', () => {

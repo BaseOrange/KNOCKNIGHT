@@ -675,6 +675,74 @@
     note: '晨间处置一次：交出一人做筛查（随机，可能真人或伪人）、塞 15 金币打点，或拒绝并让门受一次撞击。'
   };
 
+  /* ---------------------------------------------------------- M7 反抗军联络
+   * 原著第 40 章：反抗军隔窗邀请房主对抗除伪部队，留下频道 9527；
+   * 第 250 章：反抗军车队抵达 C 区“帮忙肃清伪人”，但林川对其同样保持警惕。
+   * 夜数、金币/声望收益与观察加成为原型平衡改编，不冒充原著数值。 */
+  const RESISTANCE = {
+    name: '反抗军 · 频道 9527',
+    channel: '9527',
+    contactNight: 9,
+    convoyNight: 12,
+    radioCost: 60,
+    radioAlertBonus: 1,
+    contact: {
+      title: '反抗军 · 门缝试探',
+      speaker: '迷彩裤男人',
+      intro: '天刚亮，观察窗外站着一个穿迷彩长裤、无袖兜帽背心的男人。他背后斜挎着一把枪，抬手敲了敲玻璃。',
+      detail: '“我是反抗军的人。除伪部队在用活人测试实体的攻击能力，我们准备把他们从 C 区赶出去。你愿不愿意站到我们这边？”他留下一个频道：“9527，装台收音机，每天都能听到真话。你今天不答应，以后我们还会来。”',
+      note: '原著第 40 章：林川隔窗回绝了邀请。这里的态度只影响后续反应与收益。'
+    },
+    contactActions: {
+      listen: {
+        label: '隔窗听完，不表态',
+        hint: '声望 +1 · 立场：观望',
+        rep: 1
+      },
+      join: {
+        label: '答应入伙（仍不开门）',
+        hint: '食物 +1 · 立场：倾向反抗军',
+        food: 1
+      },
+      refuse: {
+        label: '回一句“滚”，合上观察窗',
+        hint: '声望 +2 · 立场：拒绝',
+        rep: 2
+      }
+    },
+    radio: {
+      title: '反抗军电台 · 频道 9527',
+      speaker: '频道 9527',
+      intro: '收音机里，电流声后响起一个压低的女声：“这里是反抗军频道。除伪部队所说的一切并非全部真相。”',
+      detail: '广播在念各区的叫门记录、伪人动向和除伪部队的车队路线。听完能记下一些能用来观察的细节。',
+      note: '装好收音机后每夜可听一次：获得下夜初始观察点 +1。没有收音机时，也可以在这里花 60 金币安装。'
+    },
+    convoy: {
+      title: '反抗军车队抵达 C 区',
+      speaker: '反抗军车队',
+      intro: '清晨，三辆改装装甲车碾过楼下的积水，后面跟着十余辆吉普、皮卡和近二十辆摩托车。几十个带枪的人陆续下车。',
+      detail: '领头的人抬头认出了 404：“我们来了，C 区的伪人会由我们清一部分。404，你是要合作，还是继续自己守着？”',
+      note: '原著第 250 章：反抗军进入 C 区肃清伪人。这里的收益与反应为原型平衡改编。'
+    },
+    convoyActions: {
+      ally: {
+        label: '与反抗军合作清剿',
+        hint: '金币 +12、声望 +3；若先前答应入伙，金币再 +5',
+        gold: 12, rep: 3, stanceBonusGold: 5
+      },
+      neutral: {
+        label: '保持距离，只收情报',
+        hint: '声望 +1 · 下夜初始观察点 +1',
+        rep: 1
+      },
+      report: {
+        label: '把车队位置报给除伪部队',
+        hint: '金币 +20、声望 +2；若先前拒绝过，金币再 +5',
+        gold: 20, rep: 2, stanceBonusGold: 5
+      }
+    }
+  };
+
   /* -------------------------------------------------------------- 地点素材 */
   const PLACES = ['一号楼', '二号楼', '三号楼', '四号楼', '五号楼', '南区车棚', '地下车库', '校门口便利店', '七号厂房', '老食堂'];
   const CROSS = ['西边的围墙缺口', '地下车库的通风井', '食堂后门', '天桥底下', '七号厂房的铁皮房'];
@@ -1012,7 +1080,7 @@
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
-    KILL_BOARD, OWNER_GROUP, OFFICIAL_RAID, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING, EXPLORATION,
+    KILL_BOARD, OWNER_GROUP, OFFICIAL_RAID, RESISTANCE, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING, EXPLORATION,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, JOBS, RECRUIT_POOL, RECRUIT_RULES, ECONOMY, TURRETS, TEXT
   };

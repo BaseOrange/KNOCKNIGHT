@@ -55,6 +55,10 @@
     cooperateImpGold: 10, cooperateImpRep: 3, cooperateHumanRep: 1,
     bribeGold: 15, bribeRep: -1, refuseRep: -5, refuseDoor: 10
   };
+  const RES = D.RESISTANCE || {
+    channel: '9527', contactNight: 9, convoyNight: 12, radioCost: 60, radioAlertBonus: 1,
+    contact: {}, contactActions: {}, radio: {}, convoy: {}, convoyActions: {}
+  };
 
   /* ------------------------------------------------------------------ 随机 */
   function rnd(st) {
@@ -672,6 +676,7 @@
       memorial: [],
       nightCfg: null, broadcast: null, killBoard: null,
       ownerGroup: blankOwnerGroup(),
+      resistance: blankResistance(),
       paleMan: null,
       entity: null,
       visitors: [], vi: 0,
@@ -1069,6 +1074,234 @@
     };
   }
 
+  /* --------------------------------------------------------- M7 反抗军联络
+   * 第 9 夜结算后首次接触（第 40 章），装收音机后可听频道 9527；
+   * 第 12 夜结算后车队抵达（第 250 章），按立场给出不同结算。
+   */
+  function blankResistance(st) {
+    return {
+      stage: 0, stance: '', contact: null, convoy: null,
+      radioHeard: 0, lastListenNight: 0, buff: false, log: []
+    };
+  }
+
+  function ensureResistance(st) {
+    if (!st) return null;
+    if (!st.resistance || typeof st.resistance !== 'object') st.resistance = blankResistance(st);
+    const r = st.resistance;
+    if (!Array.isArray(r.log)) r.log = [];
+    if (r.stage == null) {
+      r.stage = r.convoy && r.convoy.resolved ? 3 : (r.contact && r.contact.resolved ? 2 : 0);
+    }
+    if (typeof r.stance !== 'string') r.stance = '';
+    if (r.radioHeard == null) r.radioHeard = 0;
+    if (r.lastListenNight == null) r.lastListenNight = 0;
+    if (r.buff === undefined) r.buff = false;
+    if (r.contact === undefined) r.contact = null;
+    if (r.convoy === undefined) r.convoy = null;
+    return r;
+  }
+
+  function resistanceDeltaText(d) {
+    const labels = { gold: '金币', reputation: '声望', food: '食物' };
+    const parts = [];
+    Object.keys(d || {}).forEach(k => {
+      const v = Number(d[k]) || 0;
+      if (v) parts.push(`${labels[k] || k} ${v > 0 ? '+' : ''}${v}`);
+    });
+    return parts.length ? parts.join(' · ') : '无属性变化';
+  }
+
+  function resistanceInfo(st) {
+    if (!st || st.phase !== 'settle' || st.over) return null;
+    const r = ensureResistance(st);
+    const contactNight = RES.contactNight || 9;
+    const convoyNight = RES.convoyNight || 12;
+    const channel = RES.channel || '9527';
+
+    if (st.night >= contactNight && !(r.contact && r.contact.resolved)) {
+      const c = RES.contact || {};
+      const ca = RES.contactActions || {};
+      return {
+        mode: 'contact', active: true, statusText: '待回应',
+        title: c.title || '反抗军 · 门缝试探',
+        speaker: c.speaker || '反抗军联络员',
+        intro: c.intro || '', detail: c.detail || '', note: c.note || '', channel,
+        options: ['listen', 'join', 'refuse'].filter(id => ca[id]).map(id => ({
+          id,
+          label: ca[id].label || id,
+          hint: ca[id].hint || '',
+          danger: id === 'refuse'
+        }))
+      };
+    }
+    if (!(r.contact && r.contact.resolved)) return null;
+
+    if (st.night >= convoyNight && !(r.convoy && r.convoy.resolved)) {
+      const c = RES.convoy || {};
+      const ca = RES.convoyActions || {};
+      return {
+        mode: 'convoy', active: true, statusText: '待表态',
+        title: c.title || '反抗军车队抵达 C 区',
+        speaker: c.speaker || '反抗军车队',
+        intro: c.intro || '', detail: c.detail || '', note: c.note || '', channel,
+        options: ['ally', 'neutral', 'report'].filter(id => ca[id]).map(id => ({
+          id,
+          label: ca[id].label || id,
+          hint: ca[id].hint || '',
+          danger: id === 'report'
+        }))
+      };
+    }
+
+    const rb = RES.radio || {};
+    const installed = !!(st.facilities && st.facilities.radio);
+    const listened = r.lastListenNight === st.night;
+    const cost = RES.radioCost == null ? 60 : RES.radioCost;
+    const alertBonus = RES.radioAlertBonus == null ? 1 : RES.radioAlertBonus;
+    const options = [];
+    if (!installed) {
+      const poor = st.gold < cost;
+      options.push({
+        id: 'install', label: `花 ${cost} 金币安装收音机`,
+        hint: `装好后本日就能收听频道 ${channel}。`,
+        disabled: poor, reason: poor ? `金币不够（需 ${cost}）` : ''
+      });
+    } else if (!listened) {
+      options.push({
+        id: 'listen', label: '调到频道 9527 听广播',
+        hint: `下夜初始观察点 +${alertBonus}（每次入夜消耗）。`
+      });
+    }
+    return {
+      mode: 'radio',
+      active: options.some(o => !o.disabled),
+      statusText: !installed ? '未装收音机' : (listened ? '今夜已收听' : '可收听'),
+      title: rb.title || '反抗军电台 · 频道 9527',
+      speaker: rb.speaker || '频道 9527',
+      intro: rb.intro || '', detail: rb.detail || '', note: rb.note || '', channel,
+      installed, listenedThisNight: listened, heard: r.radioHeard || 0,
+      buff: !!r.buff, alertBonus,
+      contactSummary: r.contact ? {
+        label: r.contact.label || r.contact.action || '',
+        text: r.contact.text || '', deltaText: r.contact.deltaText || ''
+      } : null,
+      convoySummary: r.convoy ? {
+        label: r.convoy.label || r.convoy.action || '',
+        outcome: r.convoy.outcome || r.convoy.action || '',
+        text: r.convoy.text || '', deltaText: r.convoy.deltaText || ''
+      } : null,
+      options
+    };
+  }
+
+  function resistanceAct(st, actionId) {
+    if (!st) return { ok: false, reason: '没有存档' };
+    if (st.phase !== 'settle') return { ok: false, reason: '反抗军联络要在天亮后的晨间处理' };
+    if (st.over) return { ok: false, reason: '这一局已经结束' };
+    const info = resistanceInfo(st);
+    if (!info) return { ok: false, reason: '现在没有反抗军联络' };
+    const r = ensureResistance(st);
+    const before = { gold: st.gold, reputation: st.reputation, food: st.food };
+    const deltaOf = () => ({
+      gold: st.gold - before.gold,
+      reputation: st.reputation - before.reputation,
+      food: st.food - before.food
+    });
+
+    if (info.mode === 'contact') {
+      if (['listen', 'join', 'refuse'].indexOf(actionId) < 0) return { ok: false, reason: '没有这个选择' };
+      const def = (RES.contactActions || {})[actionId] || {};
+      const label = def.label || actionId;
+      if (def.rep) st.reputation = clamp(st.reputation + def.rep, 0, 100);
+      if (def.food) st.food += def.food;
+      if (def.gold) st.gold += def.gold;
+      r.stance = actionId === 'join' ? 'ally' : actionId === 'listen' ? 'neutral' : 'refuse';
+      r.stage = Math.max(r.stage || 0, 1);
+      const text = actionId === 'listen'
+        ? '你没有答应，也没有把门打开。对方把频道 9527 写在纸条上，从门缝塞了进来：“你今天不答应，以后也会同意。”'
+        : actionId === 'join'
+          ? '你隔着门答应先听他们怎么说。男人从门缝塞进来一包干粮，留下一句“频道 9527”。你没让他踏进楼道。'
+          : '你只说了一个字：“滚。”然后合上观察窗。外面安静了片刻，脚步声慢慢远去。';
+      const delta = deltaOf();
+      const deltaText = resistanceDeltaText(delta);
+      r.contact = {
+        resolved: true, night: st.night, action: actionId, label,
+        stance: r.stance, text, delta, deltaText
+      };
+      r.log.push({ night: st.night, mode: 'contact', action: actionId, delta: Object.assign({}, delta) });
+      track(st, 'resistance_contact', { action: actionId, stance: r.stance, delta: Object.assign({}, delta) });
+      return { ok: true, mode: 'contact', action: actionId, label, text, delta, deltaText };
+    }
+
+    if (info.mode === 'convoy') {
+      if (['ally', 'neutral', 'report'].indexOf(actionId) < 0) return { ok: false, reason: '没有这个选择' };
+      const def = (RES.convoyActions || {})[actionId] || {};
+      const label = def.label || actionId;
+      if (def.gold) st.gold += def.gold;
+      if (def.rep) st.reputation = clamp(st.reputation + def.rep, 0, 100);
+      if (def.food) st.food += def.food;
+      let bonusGold = 0;
+      if ((actionId === 'ally' && r.stance === 'ally') || (actionId === 'report' && r.stance === 'refuse')) {
+        bonusGold = def.stanceBonusGold || 0;
+        if (bonusGold) st.gold += bonusGold;
+      }
+      if (actionId === 'neutral') r.buff = true;
+      r.stage = 3;
+      r.convoy = {
+        resolved: true, night: st.night, action: actionId, outcome: actionId,
+        label, text: '', delta: null, deltaText: '', bonusGold
+      };
+      const text = actionId === 'ally'
+        ? `你与反抗军领队谈妥。他们留下一袋金币，说 C 区外围的几窝伪人会由他们先清。${bonusGold ? `因为你先前的态度，对方又多留了 ${bonusGold} 金币。` : ''}`
+        : actionId === 'neutral'
+          ? '你说 404 只收情报，不参与任何一边。领队笑了笑：“行，频道 9527 会继续播。”'
+          : `你记下车队领头的车牌，转手报给了除伪部队。中午，西门外传来一阵枪响。${bonusGold ? `除伪部队多给了你 ${bonusGold} 金币。` : ''}`;
+      r.convoy.text = text;
+      const delta = deltaOf();
+      const deltaText = resistanceDeltaText(delta);
+      r.convoy.delta = delta;
+      r.convoy.deltaText = deltaText;
+      r.log.push({ night: st.night, mode: 'convoy', action: actionId, bonusGold, delta: Object.assign({}, delta) });
+      track(st, 'resistance_convoy', { action: actionId, stance: r.stance, bonusGold, delta: Object.assign({}, delta) });
+      return { ok: true, mode: 'convoy', action: actionId, outcome: actionId, label, text, delta, deltaText, bonusGold };
+    }
+
+    if (info.mode === 'radio') {
+      const cost = RES.radioCost == null ? 60 : RES.radioCost;
+      if (actionId === 'install') {
+        const bought = buy(st, 'radio');
+        if (!bought || !bought.ok) return { ok: false, reason: bought ? bought.reason : '安装失败' };
+        const delta = deltaOf();
+        const deltaText = resistanceDeltaText(delta);
+        r.log.push({ night: st.night, mode: 'radio', action: 'install', delta: Object.assign({}, delta) });
+        track(st, 'resistance_radio_install', { cost, delta: Object.assign({}, delta) });
+        return {
+          ok: true, mode: 'radio', action: 'install', label: '安装收音机',
+          text: `你把收音机接上电源，旋钮拨到频道 ${RES.channel || '9527'}。`, delta, deltaText
+        };
+      }
+      if (actionId === 'listen') {
+        if (!st.facilities || !st.facilities.radio) return { ok: false, reason: `还没有收音机，需要花 ${cost} 金币安装` };
+        if (r.lastListenNight === st.night) return { ok: false, reason: '今晚已经听过广播了' };
+        const bonus = RES.radioAlertBonus == null ? 1 : RES.radioAlertBonus;
+        r.lastListenNight = st.night;
+        r.radioHeard = (r.radioHeard || 0) + 1;
+        r.buff = true;
+        r.stage = Math.max(r.stage || 0, 2);
+        r.lastListen = { night: st.night, bonus };
+        r.log.push({ night: st.night, mode: 'radio', action: 'listen', bonus });
+        track(st, 'resistance_radio_listen', { night: st.night, bonus });
+        return {
+          ok: true, mode: 'radio', action: 'listen', label: '调到频道 9527',
+          text: '收音机里传来反抗军频道的声音。你记下了一条下夜可用的观察提示。',
+          delta: { gold: 0, reputation: 0, food: 0 }, deltaText: `下夜初始观察 +${bonus}`
+        };
+      }
+    }
+    return { ok: false, reason: '没有这个选择' };
+  }
+
   /* -------------------------------------------------------------- 造访客 */
   const SHE_TAGS = ['schoolgirl', 'nurse', 'cook', 'couple'];
 
@@ -1299,6 +1532,12 @@
     const groupIntel = Math.min(GROUP.intelCap || 2, og.intel || 0);
     if (groupIntel > 0) og.intel = Math.max(0, (og.intel || 0) - groupIntel);
     og.lastIntelBonus = groupIntel;
+    const res = ensureResistance(st);
+    let resistanceAlert = 0;
+    if (res && res.buff) {
+      resistanceAlert = Math.max(0, RES.radioAlertBonus == null ? 1 : RES.radioAlertBonus);
+      res.buff = false;
+    }
     st.night += 1;
     const cfg = nightConfig(st.night);
     st.nightCfg = cfg;
@@ -1317,7 +1556,8 @@
     const scouts = ((st.house && st.house.humans) || []).filter(h => h.assignment === 'scout').length;
     st.alertBonus = Math.min(2, scouts);
     st.groupAlertBonus = groupIntel;
-    st.alert = 3 + st.alertBonus + groupIntel;
+    st.resistanceAlertBonus = resistanceAlert;
+    st.alert = 3 + st.alertBonus + groupIntel + resistanceAlert;
     st.ammo = D.ECONOMY.ammo.shotgunPerNight;
 
     /* 官方播报 */
@@ -2964,6 +3204,7 @@
     buildingSummary, moveHumanFloor, floorBedCapacity,
     ensureOwnerGroup, groupOpen, advanceOwnerGroup, ownerGroupInfo, ownerGroupAct,
     ensureOfficialRaid, officialRaidInfo, officialRaidAct,
+    ensureResistance, resistanceInfo, resistanceAct,
     turretLevel, turretTotalAmmo, addTurretAmmo, combatBonus, resolveDefense,
     searchlightActive, turretUpgradeInfo,
     expeditionInfo, launchExpedition, resolveExpedition,
