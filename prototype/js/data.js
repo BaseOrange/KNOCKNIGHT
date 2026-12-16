@@ -74,6 +74,13 @@
       clean: '影子朝门口拉长，随他晃动，是正常的。'
     },
     {
+      id: 'fever_sick', name: '发热咳嗽', weight: -30, unlockNight: 8, slot: 'face',
+      tell: '他脸颊烧得发红，说话前先捂着嘴咳了两声，额角全是虚汗。这种时候，生病的人反倒像个人。',
+      short: '面色：发热、咳嗽',
+      clean: '他脸色白得发青，额头冰凉，一声都没咳。',
+      cleanShort: '面色：没有病态'
+    },
+    {
       id: 'cold_skin', name: '体温过低', weight: 35, unlockNight: 9, slot: 'hand',
       tell: '你递水过去，他接的时候指尖擦过你的手背——比铁门还凉，凉得像刚从水里捞出来。',
       short: '体温：冰得反常',
@@ -103,7 +110,7 @@
 
   /* -------------------------------------------------------------- 观察槽表 */
   const SLOTS = [
-    { id: 'face', name: '面部', cost: 0, hint: '牙齿 / 强光瞳孔' },
+    { id: 'face', name: '面部', cost: 0, hint: '牙齿 / 强光瞳孔 / 病容' },
     { id: 'hand', name: '手部', cost: 0, hint: '指甲 / 体温' },
     { id: 'feet', name: '脚下', cost: 0, hint: '鞋 / 影子' },
     { id: 'body', name: '全身', cost: 1, hint: '伤口 / 烧伤黑块 / 携带物' },
@@ -649,6 +656,25 @@
     ]
   };
 
+  /* ---------------------------------------------------------- M7 除伪部队突查
+   * 原著第 145 章：除伪部队播宣传片称“伪人是不会生病的”，宣布次日进入 C 区接收愿离开的人。
+   * 突查的三种处置（配合交人 / 打点 / 闭门拒绝）及数值为原型平衡改编，不冒充原著数值。 */
+  const OFFICIAL_RAID = {
+    night: 8,
+    title: '除伪部队 · 突查',
+    speaker: '灰雨披领队',
+    intro: '天刚亮，楼下传来扩音器的电流声。除伪部队的灰色卡车停在西门，几名穿雨披的人正沿着楼道逐户敲门。',
+    detail: '领队拿着名册站在 404 门口，目光越过你，在屋里的人身上逐个数过去：“按新鉴别法，伪人是不会生病的。我们要带一名住户下楼做筛查。”',
+    cooperateImpGold: 10,
+    cooperateImpRep: 3,
+    cooperateHumanRep: 1,
+    bribeGold: 15,
+    bribeRep: -1,
+    refuseRep: -5,
+    refuseDoor: 10,
+    note: '晨间处置一次：交出一人做筛查（随机，可能真人或伪人）、塞 15 金币打点，或拒绝并让门受一次撞击。'
+  };
+
   /* -------------------------------------------------------------- 地点素材 */
   const PLACES = ['一号楼', '二号楼', '三号楼', '四号楼', '五号楼', '南区车棚', '地下车库', '校门口便利店', '七号厂房', '老食堂'];
   const CROSS = ['西边的围墙缺口', '地下车库的通风井', '食堂后门', '天桥底下', '七号厂房的铁皮房'];
@@ -695,6 +721,13 @@
       text: '18:00 官方播报：从今日起，处决想要混入房间的伪人，每名奖励 10 金币；各区域的击杀榜将于明日房主群公布。\n除伪应急部队将进入各区域搜查，请所有房主配合，违抗者将受罚。\n新特征：有些伪人替代了被高温烧死的人类，身上会出现烧伤或大面积黑块。\n官方通知：今晚将有 5 名来访者。',
       warn: '记住：播报说 5 名，不代表门外的“人”只有 5 个。',
       holdMs: 8000
+    },
+    8: {
+      featureId: 'fever_sick',
+      truthful: true,
+      text: '18:00 官方宣传片：除伪部队抵达 C 区前，先播放了 B 区的“安全样本”。\n画面里的主持人衣服皱着，袖口沾着发黑的血，说话时一直往镜头后面瞟。\n“B 区由两栋连廊楼组成：一层是武装车队，二三层有图书馆和健身房，三四层是居住区，连着异常楼的五六层如今也住了人。”\n宣传片公布新鉴别法：伪人是不会生病的。\n官方通知：明日除伪部队将进入 C 区，愿意离开的人请到楼下等待。',
+      warn: '发热、咳嗽这样的病容，反而是真人线索。天亮后，除伪部队会来“筛查”。',
+      holdMs: 10000
     }
   };
 
@@ -979,7 +1012,7 @@
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
-    KILL_BOARD, OWNER_GROUP, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING, EXPLORATION,
+    KILL_BOARD, OWNER_GROUP, OFFICIAL_RAID, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING, EXPLORATION,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, JOBS, RECRUIT_POOL, RECRUIT_RULES, ECONOMY, TURRETS, TEXT
   };

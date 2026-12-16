@@ -48,6 +48,13 @@
     name: 'C区房主群', openNight: 3, maxHistory: 48, feedPerNight: 4, intelCap: 2,
     filters: [{ id: 'all', name: '全部' }], pool: []
   };
+  const OFFICIAL = D.OFFICIAL_RAID || {
+    night: 8, title: '除伪部队 · 突查', speaker: '灰雨披领队',
+    intro: '天刚亮，除伪部队敲响了门。',
+    detail: '按新鉴别法，伪人是不会生病的。他们要带一名住户下楼做筛查。',
+    cooperateImpGold: 10, cooperateImpRep: 3, cooperateHumanRep: 1,
+    bribeGold: 15, bribeRep: -1, refuseRep: -5, refuseDoor: 10
+  };
 
   /* ------------------------------------------------------------------ 随机 */
   function rnd(st) {
@@ -658,6 +665,7 @@
       battle: null,
       expedition: null,
       lastExpedition: null,
+      officialRaid: null,
       ammo: D.ECONOMY.ammo.shotgunPerNight,
       alert: 3,
       stats: { sheltered: 0, kills: 0, wrongKills: 0, decisions: 0, correct: 0, nightsSurvived: 0, rejected: 0, misjudge: 0, recruits: 0 },
@@ -881,6 +889,186 @@
     };
   }
 
+  /* --------------------------------------------------------- M7 官方突查 */
+  function blankOfficialRaid(st) {
+    return { night: st.night, status: 'pending', resolved: false, outcome: null, text: '', delta: null, log: [] };
+  }
+
+  function ensureOfficialRaid(st) {
+    if (!st) return null;
+    if (!st.officialRaid || typeof st.officialRaid !== 'object') {
+      const night = OFFICIAL.night || 8;
+      if (st.phase === 'settle' && st.night === night && !st.over) {
+        ensureHumans(st);
+        st.officialRaid = blankOfficialRaid(st);
+        track(st, 'official_raid_arrive', {
+          night: st.night,
+          humans: presentHumans(st).length,
+          imps: st.house.impostors || 0
+        });
+      } else {
+        return null;
+      }
+    }
+    const raid = st.officialRaid;
+    if (!Array.isArray(raid.log)) raid.log = [];
+    if (raid.resolved === undefined) raid.resolved = false;
+    return raid;
+  }
+
+  function officialRaidCandidates(st) {
+    const humans = presentHumans(st).map(h => ({ kind: 'human', key: h.id, name: h.name, ref: h }));
+    const list = (ensureImpostors(st) || [])
+      .filter(r => !r.killed)
+      .map(r => ({ kind: 'impostor', key: r.id, name: r.name, ref: r }));
+    /* 旧存档只有数字没有名单：仍允许把人交出去，按缺失名单补足候选 */
+    const missing = Math.max(0, (st.house && st.house.impostors || 0) - list.length);
+    for (let i = 0; i < missing; i++) {
+      list.push({ kind: 'impostor', key: 'hidden_' + i, name: '屋里的伪人', ref: null });
+    }
+    return humans.concat(list);
+  }
+
+  function raidDeltaText(d) {
+    const labels = { gold: '金币', reputation: '声望', door: '门耐久' };
+    const parts = [];
+    Object.keys(d || {}).forEach(k => {
+      const v = Number(d[k]) || 0;
+      if (v) parts.push(`${labels[k] || k} ${v > 0 ? '+' : ''}${v}`);
+    });
+    return parts.length ? parts.join(' · ') : '无属性变化';
+  }
+
+  function officialRaidInfo(st) {
+    const raid = ensureOfficialRaid(st);
+    if (!raid || raid.night !== st.night) return null;
+    const cands = officialRaidCandidates(st);
+    const cost = OFFICIAL.bribeGold || 15;
+    const options = [
+      {
+        id: 'cooperate', label: '配合突查（交 1 人做筛查）',
+        hint: '从屋内随机带走 1 人：可能真人，也可能伪人。',
+        disabled: !cands.length, reason: '屋里没人可以交差'
+      },
+      {
+        id: 'bribe', label: `塞 ${cost} 金币打点`,
+        hint: '领队合上名册，略过 404。声望 -1。',
+        disabled: st.gold < cost, reason: `金币不够（需 ${cost}）`
+      },
+      {
+        id: 'refuse', label: '闭门拒绝',
+        hint: '声望 -5；门耐久最多受 10 点撞击（不会破门）。',
+        disabled: false
+      }
+    ];
+    return {
+      active: !raid.resolved,
+      resolved: !!raid.resolved,
+      night: raid.night,
+      title: OFFICIAL.title || '除伪部队 · 突查',
+      speaker: OFFICIAL.speaker || '灰雨披领队',
+      intro: OFFICIAL.intro || '',
+      detail: OFFICIAL.detail || '',
+      note: OFFICIAL.note || '',
+      options,
+      result: raid.resolved ? {
+        action: raid.outcome && raid.outcome.action || '',
+        kind: raid.outcome && raid.outcome.kind || '',
+        name: raid.outcome && raid.outcome.name || '',
+        text: raid.text || '',
+        delta: Object.assign({}, raid.delta || {}),
+        deltaText: raidDeltaText(raid.delta)
+      } : null
+    };
+  }
+
+  function officialRaidAct(st, actionId) {
+    if (!st) return { ok: false, reason: '没有存档' };
+    if (st.phase !== 'settle') return { ok: false, reason: '突查要在天亮后的晨间处理' };
+    const raid = ensureOfficialRaid(st);
+    if (!raid || raid.night !== st.night) return { ok: false, reason: '现在没有除伪部队突查' };
+    if (raid.resolved) return { ok: false, reason: '这次突查已经处理过了' };
+    if (['cooperate', 'bribe', 'refuse'].indexOf(actionId) < 0) return { ok: false, reason: '没有这个选择' };
+    ensureHumans(st);
+    const delta = { gold: 0, reputation: 0, door: 0 };
+    const outcome = { action: actionId, kind: actionId, name: '', text: '' };
+    const repBefore = st.reputation;
+    const goldBefore = st.gold;
+    const doorBefore = st.door.hp;
+
+    if (actionId === 'cooperate') {
+      const cands = officialRaidCandidates(st);
+      if (!cands.length) return { ok: false, reason: '屋里没人可以交差' };
+      const target = pick(st, cands);
+      outcome.kind = target.kind;
+      outcome.name = target.name;
+      outcome.targetKey = target.key;
+      if (target.kind === 'impostor') {
+        if (target.ref) {
+          ensureImpostors(st);
+          st.house.impostorList = st.house.impostorList.filter(r => r !== target.ref && r.id !== target.ref.id);
+        }
+        st.house.impostors = Math.max(0, (st.house.impostors || 0) - 1);
+        const reward = OFFICIAL.cooperateImpGold || 10;
+        st.gold += reward;
+        st.reputation = clamp(st.reputation + (OFFICIAL.cooperateImpRep == null ? 3 : OFFICIAL.cooperateImpRep), 0, 100);
+        st.stats.kills = (st.stats.kills || 0) + 1;
+        st.stats.officialKills = (st.stats.officialKills || 0) + 1;
+        st.nightKilled = (st.nightKilled || 0) + 1;
+        if (st.settle) {
+          st.settle.killed = (st.settle.killed || 0) + 1;
+          st.settle.killGold = (st.settle.killGold || 0) + reward;
+          st.settle.gold = (st.settle.gold || 0) + reward;
+          st.settle.imps = st.house.impostors || 0;
+        }
+        outcome.text = `你指了指屋里的${target.name}。领队伸手贴它的额头，又猛地缩回去：“没发烧——它不会生病！”两名队员把“他”按在楼道里。枪响后，伤口里流出的是黑血。\n除伪部队当场留下 ${reward} 金币，说 404 配合检查。`;
+      } else {
+        const victim = target.ref;
+        st.house.humans = st.house.humans.filter(h => h !== victim);
+        st.reputation = clamp(st.reputation + (OFFICIAL.cooperateHumanRep == null ? 1 : OFFICIAL.cooperateHumanRep), 0, 100);
+        st.stats.officialTaken = (st.stats.officialTaken || 0) + 1;
+        if (victim.canon) (st.canonDead = st.canonDead || []).push(victim.canon);
+        if (st.settle) st.settle.humans = presentHumans(st).length;
+        outcome.text = `你让${target.name}跟着领队下了楼。体温计夹在他腋下，水银柱慢慢往上爬。“没烧，带走。”\n门合上了。屋里少了一个人，领队记下了 404 配合检查。`;
+      }
+    } else if (actionId === 'bribe') {
+      const cost = OFFICIAL.bribeGold || 15;
+      if (st.gold < cost) return { ok: false, reason: `金币不够（需 ${cost}）` };
+      st.gold -= cost;
+      st.reputation = clamp(st.reputation + (OFFICIAL.bribeRep == null ? -1 : OFFICIAL.bribeRep), 0, 100);
+      st.stats.raidsBribed = (st.stats.raidsBribed || 0) + 1;
+      outcome.kind = 'bribe';
+      outcome.text = `你把 ${cost} 金币塞进领队雨披的口袋。他掂了掂，在名册上的 404 后面画了个圈：“查过了，没问题。”队伍转向下一户。`;
+    } else {
+      st.reputation = clamp(st.reputation + (OFFICIAL.refuseRep == null ? -5 : OFFICIAL.refuseRep), 0, 100);
+      st.door.hp = Math.max(1, (st.door.hp || 1) - (OFFICIAL.refuseDoor || 10));
+      st.stats.raidsRefused = (st.stats.raidsRefused || 0) + 1;
+      outcome.kind = 'refuse';
+      outcome.text = '你没有开门。领队隔着铁门盯了你几秒，抬手一挥：“404，拒检。”枪托砸在门上，一声，两声……门板凹进去一块，但没倒。';
+    }
+
+    delta.gold = st.gold - goldBefore;
+    delta.reputation = st.reputation - repBefore;
+    delta.door = st.door.hp - doorBefore;
+    raid.resolved = true;
+    raid.status = 'resolved';
+    raid.outcome = outcome;
+    raid.text = outcome.text;
+    raid.delta = delta;
+    raid.log.push({
+      action: actionId, kind: outcome.kind, name: outcome.name || '',
+      delta: Object.assign({}, delta), night: st.night
+    });
+    track(st, 'official_raid_act', {
+      action: actionId, kind: outcome.kind, name: outcome.name || '',
+      delta: Object.assign({}, delta)
+    });
+    return {
+      ok: true, action: actionId, kind: outcome.kind, name: outcome.name || '',
+      text: outcome.text, delta, deltaText: raidDeltaText(delta)
+    };
+  }
+
   /* -------------------------------------------------------------- 造访客 */
   const SHE_TAGS = ['schoolgirl', 'nurse', 'cook', 'couple'];
 
@@ -905,7 +1093,8 @@
     const features = [];
     if (isImpostor) {
       const bc = st.broadcast;
-      if (bc && bc.truthful && bc.featureId !== 'speech_conflict' && bc.featureId !== 'name_duplicate') {
+      const bcFeat = bc && F[bc.featureId];
+      if (bc && bc.truthful && bc.featureId !== 'speech_conflict' && bc.featureId !== 'name_duplicate' && !(bcFeat && bcFeat.weight < 0)) {
         features.push(bc.featureId);
       } else if (hardPool.length) {
         features.push(pick(st, hardPool).id);
@@ -916,6 +1105,8 @@
       }
     } else if (counterPool.length && chance(st, 0.62)) {
       features.push(pick(st, counterPool).id);
+    } else if (night >= 8 && chance(st, 0.35)) {
+      features.push('fever_sick');
     }
 
     /* 播报说谎时，本夜不出现被播报的特征 —— 制造「权威在骗你」 */
@@ -2539,6 +2730,7 @@
     const killBoard = st.night >= 3 ? makeKillBoard(st) : null;
     st.killBoard = killBoard;
     advanceOwnerGroup(st);
+    ensureOfficialRaid(st);
 
     const total = st.stats.decisions || 1;
     const correctRate = st.stats.correct / total;
@@ -2729,6 +2921,11 @@
   function nextNight(st) {
     if (!st) return null;
     if (st.over) return { over: true };
+    /* 未处理的第 8 夜突查：直接进入下一夜时，按闭门拒绝自动结算 */
+    const pendingRaid = ensureOfficialRaid(st);
+    if (pendingRaid && pendingRaid.night === st.night && !pendingRaid.resolved) {
+      officialRaidAct(st, 'refuse');
+    }
     if (st.phase === 'pale_man' && st.paleMan && st.paleMan.resolved) {
       return leavePaleMan(st);
     }
@@ -2766,6 +2963,7 @@
     floorCount, floorImpostorCount, floorTurretCount, turretCapacity, overCapacity,
     buildingSummary, moveHumanFloor, floorBedCapacity,
     ensureOwnerGroup, groupOpen, advanceOwnerGroup, ownerGroupInfo, ownerGroupAct,
+    ensureOfficialRaid, officialRaidInfo, officialRaidAct,
     turretLevel, turretTotalAmmo, addTurretAmmo, combatBonus, resolveDefense,
     searchlightActive, turretUpgradeInfo,
     expeditionInfo, launchExpedition, resolveExpedition,

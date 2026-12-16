@@ -120,6 +120,7 @@
     const dl = D.DOORS.find(d => d.level === st.door.level);
     el('door-label').textContent = dl.name + ' ' + Math.max(0, Math.round(st.door.hp)) + '/' + st.door.max;
     renderResidents();
+    renderOfficialRaid();
   }
 
   /* --------------------------------------------------------- 屋里的人 */
@@ -677,6 +678,7 @@
     renderShop();
     renderExpedition();
     renderOwnerGroup();
+    renderOfficialRaid();
     el('next-night-no').textContent = st.night + 1;
     el('btn-next-night').textContent = '进入第 ' + (st.night + 1) + ' 夜';
   }
@@ -838,6 +840,84 @@
     renderHUD();
     renderShop();
     renderOwnerGroup();
+    save();
+  }
+
+  /* ------------------------------------------------------- M7 除伪部队突查 */
+  function raidResultLabel(result) {
+    if (!result) return '';
+    if (result.kind === 'impostor') return '交出的是伪人';
+    if (result.kind === 'human') return '交出的是真人';
+    if (result.kind === 'bribe') return '塞钱打点';
+    if (result.kind === 'refuse') return '闭门拒绝';
+    return '已处理';
+  }
+
+  function renderOfficialRaid() {
+    const wrap = el('dawn-official-raid');
+    if (!wrap) return;
+    if (!st || !KN.officialRaidInfo) { wrap.innerHTML = ''; return; }
+    const info = KN.officialRaidInfo(st);
+    if (!info) { wrap.innerHTML = ''; return; }
+    let body = '';
+    if (info.resolved && info.result) {
+      const cls = ['human', 'impostor', 'bribe', 'refuse'].indexOf(info.result.kind) >= 0 ? info.result.kind : '';
+      body = `<div class="raid-result ${esc(cls)}">
+        <div class="raid-result-head"><span>已处理</span><b>${esc(raidResultLabel(info.result))}</b></div>
+        <p>${esc(info.result.text || '')}</p>
+        <small>${esc(info.result.deltaText || '')}</small>
+      </div>`;
+    } else {
+      body = `<div class="raid-options">${(info.options || []).map(o => `
+        <div class="raid-option ${esc(o.id)}${o.disabled ? ' locked' : ''}">
+          <button class="raid-act${o.id === 'refuse' ? ' danger' : ''}" data-raid-act="${esc(o.id)}"${o.disabled ? ' disabled title="' + esc(o.reason || '') + '"' : ''}>${esc(o.label)}</button>
+          <small>${esc(o.hint || '')}${o.disabled && o.reason ? ' · ' + esc(o.reason) : ''}</small>
+        </div>`).join('')}</div>`;
+    }
+    wrap.innerHTML = `<div class="raid-head">
+        <div><span class="raid-kicker">${esc(info.speaker || '除伪部队')} · 官方事件</span><h3>${esc(info.title || '除伪部队 · 突查')}</h3></div>
+        <span class="raid-tag ${info.resolved ? 'done' : ''}">${info.resolved ? '已处理' : '待处理'}</span>
+      </div>
+      <p class="raid-intro">${esc(info.intro || '')}</p>
+      <p class="raid-detail">${esc(info.detail || '')}</p>
+      ${body}
+      <p class="raid-note">${esc(info.note || '')}</p>`;
+  }
+
+  function syncDawnRaidRows() {
+    if (!st || !st.settle) return;
+    qsa('#dawn-lines .dawn-line').forEach(row => {
+      const k = row.querySelector('span');
+      const b = row.querySelector('b');
+      if (!k || !b) return;
+      const label = k.textContent;
+      if (label === '击杀伪人') b.textContent = (st.settle.killed || 0) + ' 个';
+      if (label === '屋内人数') b.textContent = (st.settle.humans || 0) + ' 人';
+      if (label === '金币') b.textContent = fmt(st.settle.gold || 0);
+    });
+  }
+
+  function onOfficialRaidAct(actionId) {
+    if (!st || !KN.officialRaidAct) return;
+    const r = KN.officialRaidAct(st, actionId);
+    if (!r || !r.ok) {
+      if (r && r.reason) toast(r.reason);
+      return;
+    }
+    toast(r.kind === 'impostor'
+      ? '突查结果：你交出了一个伪人，领队留下 10 金币。'
+      : r.kind === 'human'
+        ? '突查结果：你交出了一个真人。'
+        : r.kind === 'bribe'
+          ? '领队收下金币，合上了名册。'
+          : '404 拒检。门挨了一记枪托。', 2800);
+    if (r.kind === 'impostor') SFX.play('gun');
+    else if (r.kind === 'refuse') SFX.play('door');
+    else SFX.play('click', 520);
+    renderHUD();
+    renderShop();
+    renderOwnerGroup();
+    syncDawnRaidRows();
     save();
   }
 
@@ -1455,7 +1535,7 @@
     if (!st) return;
     el('entity').classList.remove('on');
     const r = KN.nextNight(st);
-    if (r && r.paleMan) {
+    if (r && r.paleMan === true) {
       save();
       showPaleMan();
       return;
@@ -1517,6 +1597,12 @@
       }
       const actBtn = e.target.closest('[data-group-act]');
       if (actBtn && !actBtn.disabled) onGroupAction(actBtn.dataset.groupMsg, actBtn.dataset.groupAct);
+    });
+
+    const raidWrap = el('dawn-official-raid');
+    if (raidWrap) raidWrap.addEventListener('click', e => {
+      const actBtn = e.target.closest('[data-raid-act]');
+      if (actBtn && !actBtn.disabled) onOfficialRaidAct(actBtn.dataset.raidAct);
     });
 
     el('btn-mute').addEventListener('click', () => {
