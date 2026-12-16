@@ -1,4 +1,4 @@
-/* M6 第一切片：夜间探索窗口、学校地下超市与晨间结算 */
+/* M6 夜间探索：学校地下超市 + 无尽长廊路线事件 */
 const path = require('path');
 const KN = require(path.join(__dirname, '..', 'prototype', 'js', 'core.js'));
 
@@ -107,6 +107,70 @@ function settle(seed) {
   assert(!KN.expeditionInfo(st).active, '旧存档缺少探索字段时仍可读取');
   const raw = JSON.stringify(st);
   assert(typeof raw === 'string' && raw.length > 0, '探索字段可序列化');
+}
+
+/* ---------- M6 第二切片：无尽长廊与路线选择 ---------- */
+{
+  const maps = KN.D.EXPLORATION.maps;
+  const corridor = maps.find(m => m.id === 'corridor');
+  assert(corridor && corridor.name === '无尽长廊', '探索地图包含无尽长廊');
+  assert(corridor.unlockNight === 4 && corridor.costFood === 3 && corridor.minTeam === 1 && corridor.maxTeam === 2, '无尽长廊第 4 夜解锁、消耗 3 食物、1-2 人');
+  assert(corridor.success.food === 3 && corridor.success.gold === 14 && corridor.success.ammo === 3, '无尽长廊成功档收益含食物/金币/弹药');
+  assert(Array.isArray(corridor.plans) && corridor.plans.some(p => p.id === 'steady') && corridor.plans.some(p => p.id === 'follow'), '无尽长廊包含两条路线');
+
+  const st = settle(8001);
+  st.night = 2;
+  const early = KN.launchExpedition(st, 'corridor', ['h1'], 'follow');
+  assert(!early.ok && /第 4 夜/.test(early.reason), '无尽长廊未解锁时不能出发');
+  st.night = 3;
+  st.food = 10;
+  const badPlan = KN.launchExpedition(st, 'corridor', ['h1'], 'no-such-route');
+  assert(!badPlan.ok && /路线/.test(badPlan.reason), '非法路线不能出发且不扣食物');
+  assert(st.food === 10, '非法路线不扣食物');
+  const ok = KN.launchExpedition(st, 'corridor', ['h1'], 'follow');
+  assert(ok.ok && st.food === 7, '无尽长廊出发扣除 3 食物');
+  assert(st.expedition && st.expedition.planId === 'follow' && st.expedition.planName === '追着脚步声', '探索任务保存所选路线');
+  const info = KN.expeditionInfo(st);
+  assert(info.active && info.active.planId === 'follow', 'expeditionInfo 暴露当前路线');
+
+  const stDefault = settle(8002);
+  stDefault.night = 3;
+  stDefault.food = 10;
+  const def = KN.launchExpedition(stDefault, 'corridor', ['h1']);
+  assert(def.ok && stDefault.expedition.planId === 'steady', '未指定路线时默认选择第一条路线');
+}
+
+/* ---------- 路线影响概率、收益倍率与弹药入库 ---------- */
+{
+  let steadySuccess = 0, followSuccess = 0;
+  let eventMissing = false, rewardsOk = true, ammoOk = true, outcomes = { success: 0, partial: 0, danger: 0 };
+  for (let seed = 1; seed <= 300; seed++) {
+    const a = settle(seed + 1000);
+    a.night = 3; a.food = 15;
+    KN.launchExpedition(a, 'corridor', ['h1'], 'steady');
+    KN.startNight(a);
+    const ra = KN.completeNight(a).expedition;
+    if (ra.outcome === 'success') steadySuccess++;
+
+    const b = settle(seed + 1000);
+    b.night = 3; b.food = 15;
+    KN.launchExpedition(b, 'corridor', ['h1'], 'follow');
+    KN.startNight(b);
+    const ammoBefore = b.ammo;
+    const rb = KN.completeNight(b).expedition;
+    if (rb.outcome === 'success') followSuccess++;
+    outcomes[rb.outcome] = (outcomes[rb.outcome] || 0) + 1;
+    if (rb.planId !== 'follow' || !(rb.text || '').includes('追着脚步声')) eventMissing = true;
+    if (rb.outcome === 'success' && (rb.food !== 4 || rb.gold !== 18 || rb.ammo !== 4)) rewardsOk = false;
+    if (rb.outcome === 'partial' && (rb.food !== 3 || rb.gold !== 8 || rb.ammo !== 0)) rewardsOk = false;
+    if (rb.outcome === 'danger' && (rb.food !== 0 || rb.gold !== 0 || rb.ammo !== 0)) rewardsOk = false;
+    if (b.ammo !== ammoBefore + rb.ammo) ammoOk = false;
+  }
+  assert(steadySuccess > followSuccess, '稳妥路线成功率高于追脚步声', `${steadySuccess} vs ${followSuccess}`);
+  assert(outcomes.success > 0 && outcomes.partial > 0 && outcomes.danger > 0, '无尽长廊三档结果均可出现', JSON.stringify(outcomes));
+  assert(rewardsOk, '无尽长廊追脚步声收益按倍率结算');
+  assert(ammoOk, '探索返回的弹药计入 st.ammo');
+  assert(!eventMissing, '探索结果保留路线事件文本与路线名');
 }
 
 if (bad) {

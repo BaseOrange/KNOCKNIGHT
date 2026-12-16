@@ -808,6 +808,23 @@
         partial: { food: 2, gold: 4 },
         danger: { food: 1, gold: 0 },
         note: '首切片：队员离家期间不参与守门、岗位、战斗与屋内袭击；次日天亮结算并返回。'
+      },
+      {
+        id: 'corridor',
+        name: '无尽长廊',
+        desc: '楼层的走廊像被折叠过。每扇门都一模一样，脚步声却越来越近。',
+        unlockNight: 4,
+        costFood: 3,
+        minTeam: 1,
+        maxTeam: 2,
+        success: { food: 3, gold: 14, ammo: 3 },
+        partial: { food: 2, gold: 6, ammo: 0 },
+        danger: { food: 0, gold: 0, ammo: 0 },
+        plans: [
+          { id: 'steady', name: '贴墙慢走', desc: '不追声音，只找能打开的门。', goodMod: 0.12, rewardMult: 1, deathChance: 0.25, eventText: '你们贴着墙数门牌，最后在死路尽头摸到一间没上锁的储物间。' },
+          { id: 'follow', name: '追着脚步声', desc: '那串脚步总慢半拍。追上去看看。', goodMod: -0.14, rewardMult: 1.25, deathChance: 0.5, eventText: '你们追着脚步声绕过三个拐角，才发觉那声音一直在自己身后。' }
+        ],
+        note: '无尽长廊路线二选一：贴墙慢走更稳；追着脚步声收益更高，但更容易撞上伪人。'
       }
     ],
     note: '夜间探索为平衡改编：第 2 夜起可在晨间工棚派队，次日天亮带回物资并承担受伤/死亡风险。'

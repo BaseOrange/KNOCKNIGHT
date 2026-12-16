@@ -2139,7 +2139,7 @@
     };
   }
 
-  function launchExpedition(st, mapId, memberIds) {
+  function launchExpedition(st, mapId, memberIds, planId) {
     if (!st) return { ok: false, reason: '没有存档' };
     if (st.phase !== 'settle') return { ok: false, reason: '只能在白天结算时派队' };
     ensureHumans(st);
@@ -2148,6 +2148,15 @@
     const nextNight = (st.night || 0) + 1;
     if (nextNight < (map.unlockNight || 1)) return { ok: false, reason: `第 ${map.unlockNight || 1} 夜解锁${map.name}` };
     if (st.expedition && !st.expedition.resolved) return { ok: false, reason: '探索队已经出发了，任务进行中' };
+    let plan = null;
+    if (Array.isArray(map.plans) && map.plans.length) {
+      if (planId) {
+        plan = map.plans.find(p => p.id === planId);
+        if (!plan) return { ok: false, reason: '没有这条探索路线' };
+      } else {
+        plan = map.plans[0];
+      }
+    }
     const ids = Array.isArray(memberIds) ? memberIds.filter((id, i, a) => a.indexOf(id) === i) : [];
     const maxTeam = Math.min(EXPLORATION.teamMax || 2, map.maxTeam || 2);
     if (ids.length < (map.minTeam || 1)) return { ok: false, reason: '至少要选一名队员' };
@@ -2171,13 +2180,15 @@
       memberIds: ids,
       startedNight: nextNight,
       costFood: cost,
+      planId: plan ? plan.id : null,
+      planName: plan ? plan.name : null,
       resolved: false
     };
-    track(st, 'expedition_start', { map: map.id, members: team.map(h => h.name), cost });
+    track(st, 'expedition_start', { map: map.id, members: team.map(h => h.name), cost, plan: plan ? plan.id : null });
     return {
       ok: true,
       expedition: st.expedition,
-      text: `探索队出发前往${map.name}，预计第 ${nextNight} 夜结束前返回。`
+      text: `探索队出发前往${map.name}${plan ? `（${plan.name}）` : ''}，预计第 ${nextNight} 夜结束前返回。`
     };
   }
 
@@ -2190,6 +2201,7 @@
       st.expedition = null;
       return null;
     }
+    const plan = (Array.isArray(map.plans) && map.plans.find(p => p.id === exp.planId)) || (map.plans && map.plans[0]) || null;
     const team = [];
     (exp.memberIds || []).forEach(id => {
       const h = (st.house.humans || []).find(x => x.id === id);
@@ -2203,41 +2215,54 @@
       startedNight: exp.startedNight || st.night,
       resolvedNight: st.night,
       outcome: 'success', title: '', text: '',
-      food: 0, gold: 0, injured: [], dead: [], members: team.map(h => h.name)
+      food: 0, gold: 0, ammo: 0, injured: [], dead: [], members: team.map(h => h.name),
+      planId: plan ? plan.id : null, planName: plan ? plan.name : null,
+      planEvent: plan && plan.eventText ? plan.eventText : ''
     };
     const power = team.reduce((n, h) => {
       const text = `${h.trait || ''}${h.profession || ''}${h.survivorType || ''}`;
       return n + 1 + (h.level || 1) * 0.2 + (/兵|警|保安|退伍|医生|护士/.test(text) ? 0.6 : 0);
     }, 0);
-    const good = Math.min(0.85, 0.55 + power * 0.07);
+    const good = Math.max(0.05, Math.min(0.85, 0.55 + power * 0.07 + (plan && typeof plan.goodMod === 'number' ? plan.goodMod : 0)));
     const okay = Math.min(0.95, good + 0.2);
     const roll = rnd(st);
     const outcome = !team.length ? 'danger' : roll < good ? 'success' : roll < okay ? 'partial' : 'danger';
+    const reward = (kind, key, fallback) => {
+      const base = map[kind] && typeof map[kind][key] === 'number' ? map[kind][key] : fallback;
+      const mult = plan && typeof plan.rewardMult === 'number' ? plan.rewardMult : 1;
+      return Math.max(0, Math.round(base * mult));
+    };
+    const lead = result.planEvent ? result.planEvent + ' ' : '';
     result.outcome = outcome;
     if (outcome === 'success') {
       result.title = '满载而归';
-      result.food = (map.success && map.success.food) || 4;
-      result.gold = (map.success && map.success.gold) || 10;
-      result.text = `探索队从${map.name}带回了 ${result.food} 份食物和 ${result.gold} 金币。货架后面的动静越来越近，他们没敢多留。`;
+      result.food = reward('success', 'food', 4);
+      result.gold = reward('success', 'gold', 10);
+      result.ammo = reward('success', 'ammo', 0);
+      result.text = `${lead}探索队从${map.name}带回了 ${result.food} 份食物和 ${result.gold} 金币${result.ammo ? `，还有 ${result.ammo} 发弹药` : ''}。他们没敢多留。`;
     } else if (outcome === 'partial') {
       result.title = '惊险撤离';
-      result.food = (map.partial && map.partial.food) || 2;
-      result.gold = (map.partial && map.partial.gold) || 4;
-      result.text = `探索队在${map.name}只来得及抓走几样东西：食物 +${result.food}，金币 +${result.gold}。`;
+      result.food = reward('partial', 'food', 2);
+      result.gold = reward('partial', 'gold', 4);
+      result.ammo = reward('partial', 'ammo', 0);
+      result.text = `${lead}探索队在${map.name}只来得及抓走几样东西：食物 +${result.food}，金币 +${result.gold}${result.ammo ? `，弹药 +${result.ammo}` : ''}。`;
     } else {
       result.title = '遭遇伪人';
-      result.food = (map.danger && map.danger.food) || 1;
-      result.gold = (map.danger && map.danger.gold) || 0;
-      result.text = `探索队在${map.name}撞上了货架后面的伪人。${team.length ? '他们扔下部分物资，拼命跑了回来。' : '没有人回来。'}`;
+      result.food = reward('danger', 'food', 1);
+      result.gold = reward('danger', 'gold', 0);
+      result.ammo = reward('danger', 'ammo', 0);
+      const threat = map.id === 'supermarket' ? '货架后面的伪人' : '走廊深处的伪人';
+      result.text = `${lead}探索队在${map.name}撞上了${threat}。${team.length ? '他们扔下部分物资，拼命跑了回来。' : '没有人回来。'}`;
       if (team.length) {
         const victim = team[Math.floor(rnd(st) * team.length)];
-        const dies = team.length === 1 && chance(st, 0.35);
+        const deathChance = plan && typeof plan.deathChance === 'number' ? plan.deathChance : 0.35;
+        const dies = team.length === 1 && chance(st, deathChance);
         if (dies) {
           result.dead.push(victim.name);
           st.house.humans = (st.house.humans || []).filter(h => h !== victim);
           st.memorial.push({ name: victim.name, night: st.night, cause: '探索', faint: false });
           if (victim.canon) (st.canonDead = st.canonDead || []).push(victim.canon);
-          result.text = `探索队在${map.name}撞上了伪人。${victim.name}没能跑回来。`;
+          result.text = `${lead}探索队在${map.name}撞上了${threat}。${victim.name}没能跑回来。`;
         } else {
           victim.hurt = Math.max(1, victim.hurt || 0);
           result.injured.push(victim.name);
@@ -2247,6 +2272,7 @@
     }
     st.food += result.food;
     st.gold += result.gold;
+    st.ammo = (st.ammo || 0) + result.ammo;
     if (events) {
       events.push({
         type: outcome === 'success' ? 'door' : 'uneasy',
@@ -2255,7 +2281,7 @@
     }
     st.expedition = null;
     st.lastExpedition = result;
-    track(st, 'expedition_end', { map: map.id, outcome, food: result.food, gold: result.gold, injured: result.injured, dead: result.dead });
+    track(st, 'expedition_end', { map: map.id, outcome, food: result.food, gold: result.gold, ammo: result.ammo, plan: result.planId, injured: result.injured, dead: result.dead });
     return result;
   }
 

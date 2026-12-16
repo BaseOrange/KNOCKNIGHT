@@ -30,6 +30,7 @@
     holdStart: 0,
     holdRaf: 0,
     expTeam: [],
+    expPlan: null,
     expMap: 'supermarket'
   };
   let paleTimer = null;
@@ -684,9 +685,10 @@
     if (!wrap || !st || !KN.expeditionInfo) return;
     const info = KN.expeditionInfo(st);
     if (info.active) {
+      const planLabel = info.active.planName ? ` · 路线：${esc(info.active.planName)}` : '';
       wrap.innerHTML = `<div class="exp-head"><span>夜间探索</span><small>第 ${st.night + 1} 夜 · 队伍已出发</small></div>
         <div class="exp-card active">
-          <div class="exp-title">${esc(info.active.name)} · 探索中</div>
+          <div class="exp-title">${esc(info.active.name)}${planLabel} · 探索中</div>
           <p class="exp-desc">队员：${esc((info.activeMembers || []).join('、') || '未知')} · 预计天亮返回</p>
           <p class="exp-note">队员离家期间不参与守门、岗位、战斗与屋内袭击；天亮时结算并返回。</p>
         </div>`;
@@ -700,9 +702,9 @@
     const selected = new Set(team);
     const last = info.last;
     const lastHtml = last ? `<div class="exp-result ${esc(last.outcome || '')}">
-      <b>探索结算 · ${esc(last.title || '')}</b>
+      <b>探索结算 · ${esc(last.title || '')}${last.planName ? ` · ${esc(last.planName)}` : ''}</b>
       <p>${esc(last.text || '')}</p>
-      <small>权衡结果：食物 +${last.food || 0} · 金币 +${last.gold || 0}${(last.injured && last.injured.length) ? ' · 受伤：' + esc(last.injured.join('、')) : ''}${(last.dead && last.dead.length) ? ' · 死亡：' + esc(last.dead.join('、')) : ''}</small>
+      <small>权衡结果：食物 +${last.food || 0} · 金币 +${last.gold || 0}${last.ammo ? ` · 弹药 +${last.ammo}` : ''}${(last.injured && last.injured.length) ? ' · 受伤：' + esc(last.injured.join('、')) : ''}${(last.dead && last.dead.length) ? ' · 死亡：' + esc(last.dead.join('、')) : ''}</small>
     </div>` : '';
     const mapHtml = maps.map(m => `<button class="exp-map ${m.id === ui.expMap ? 'active' : ''} ${m.unlocked ? '' : 'locked'}" data-exp-map="${esc(m.id)}" ${m.unlocked ? '' : 'disabled'}>
       <b>${esc(m.name)}</b><small>${m.unlocked ? `${m.costFood || 0} 食物 · ${m.unlocked ? `${m.minTeam || 1}-${m.maxTeam || 2} 人` : ''}` : esc(m.lockedReason || '未解锁')}</small>
@@ -713,6 +715,15 @@
     }
     const maxTeam = Math.min((D.EXPLORATION && D.EXPLORATION.teamMax) || 2, map.maxTeam || 2);
     const need = map.costFood || 0;
+    const plans = Array.isArray(map.plans) ? map.plans : [];
+    let plan = plans.find(p => p.id === ui.expPlan) || plans[0] || null;
+    if (plan) ui.expPlan = plan.id;
+    const planHtml = plans.length ? `<div class="exp-plans">
+        ${plans.map(p => `<button class="exp-plan ${plan && p.id === plan.id ? 'active' : ''}" data-exp-plan="${esc(p.id)}">
+          <b>${esc(p.name)}</b><small>${esc(p.desc || '')}</small>
+        </button>`).join('')}
+        ${plan && plan.eventText ? `<small class="exp-plan-event">路线事件：${esc(plan.eventText)}</small>` : ''}
+      </div>` : '';
     const candidates = info.candidates || [];
     const resting = info.resting || [];
     const memberHtml = candidates.length
@@ -734,6 +745,7 @@
       <div class="exp-card ${map.unlocked ? '' : 'locked'}">
         <div class="exp-maps">${mapHtml}</div>
         <p class="exp-desc">${esc(map.desc || '')}</p>
+        ${planHtml}
         <div class="exp-team-label">选择队员（${team.length}/${maxTeam}）${restingHtml}</div>
         <div class="exp-team">${memberHtml}</div>
         <p class="exp-note">${esc(map.note || '')}</p>
@@ -746,7 +758,7 @@
     const info = KN.expeditionInfo(st);
     const map = (info.maps || []).find(m => m.id === ui.expMap) || (info.maps || [])[0];
     if (!map) return;
-    const r = KN.launchExpedition(st, map.id, ui.expTeam || []);
+    const r = KN.launchExpedition(st, map.id, ui.expTeam || [], ui.expPlan || null);
     if (!r.ok) { toast(r.reason); return; }
     toast(r.text);
     SFX.play('click', 520);
@@ -1407,6 +1419,14 @@
       if (mapBtn && !mapBtn.disabled) {
         ui.expMap = mapBtn.dataset.expMap;
         ui.expTeam = [];
+        const nextMap = (KN.expeditionInfo(st).maps || []).find(m => m.id === ui.expMap);
+        ui.expPlan = nextMap && nextMap.plans && nextMap.plans[0] ? nextMap.plans[0].id : null;
+        renderExpedition();
+        return;
+      }
+      const planBtn = e.target.closest('[data-exp-plan]');
+      if (planBtn) {
+        ui.expPlan = planBtn.dataset.expPlan;
         renderExpedition();
         return;
       }
