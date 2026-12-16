@@ -85,7 +85,7 @@ function check(name, cond, extra) {
   const turretCount = await js(`(()=>{try{return JSON.parse(localStorage.getItem('knocknight.save.v1')).turrets.length}catch(e){return -1}})()`);
   check('点击建造扣除金币并新增炮塔', afterGold === beforeGold - 60 && turretCount === 1, `${beforeGold}→${afterGold}, n=${turretCount}`);
   check('升级按钮出现', (await js(`!!document.querySelector('#shop-list [data-buy="turret_upgrade"]')`)) === true);
-  check('炮塔箭矢条目出现（满弹标已满）', (await txt('#shop-list')).includes('炮塔箭矢') && (await txt('#shop-list')).includes('箭矢已满'));
+  check('炮塔弹药条目出现（满弹标已满）', (await txt('#shop-list')).includes('炮塔弹药') && (await txt('#shop-list')).includes('弹药已满'));
   const lvl0 = await js(`(()=>{try{return JSON.parse(localStorage.getItem('knocknight.save.v1')).turrets[0].level}catch(e){return -1}})()`);
   await js(`document.querySelector('#shop-list [data-buy="turret_upgrade"]').click()`);
   await sleep(400);

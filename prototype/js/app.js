@@ -557,12 +557,17 @@
       rows.push([
         '炮塔迎击',
         battle.held
-          ? `击退 ${battle.killed} 个 · 伤害 ${battle.damage}`
-          : `击退 ${battle.killed}/${battle.impostors} · 伤害 ${battle.damage}`,
+          ? `击退 ${battle.killed} 个 · 伤害 ${battle.damage}${battle.searchlight ? ` · 探照灯 +${battle.lightBonus}/发` : ''}`
+          : `击退 ${battle.killed}/${battle.impostors} · 伤害 ${battle.damage}${battle.searchlight ? ` · 探照灯 +${battle.lightBonus}/发` : ''}`,
         battle.held ? 'pos' : 'neg'
       ]);
     } else if (st.turrets && st.turrets.length) {
-      rows.push(['炮塔', `${st.turrets.length} 座 · 箭矢 ${KN.turretTotalAmmo(st)}`, 'zero']);
+      rows.push(['炮塔', `${st.turrets.length} 座 · 弹药 ${KN.turretTotalAmmo(st)}`, 'zero']);
+    }
+    if (st.facilities && st.facilities.searchlight) {
+      const lightDmg = (D.TURRETS && D.TURRETS.searchlightDamageBonus) || 2;
+      const lightCut = (D.TURRETS && D.TURRETS.searchlightBreachReduction) || 2;
+      rows.push(['探照灯', `夜袭生效 · 炮塔每发 +${lightDmg} · 撞门 −${lightCut}`, 'pos']);
     }
     el('dawn-lines').innerHTML = rows.map(([k, v, cls]) =>
       `<div class="dawn-line"><span>${k}</span><b class="${cls}">${v}</b></div>`).join('');
@@ -951,17 +956,32 @@
 
     D.FACILITIES.forEach(f => {
       const owned = !!st.facilities[f.id];
-      items.push({ id: f.id, name: f.name, desc: f.desc, cost: f.cost, owned });
+      const locked = !owned && !!f.unlockNight && st.night + 1 < f.unlockNight;
+      items.push({
+        id: f.id, name: f.name,
+        desc: f.desc + (locked ? ` · 第 ${f.unlockNight} 夜解锁` : ''),
+        cost: f.cost, owned, locked
+      });
     });
 
     const TS = D.TURRETS;
+    const ammoLabel = (TS && TS.ammoLabel) || '弹药';
     if (st.facilities.combat && TS) {
       KN.ensureDefense(st);
       const ammo = KN.turretTotalAmmo(st);
       const maxAmmo = st.turrets.reduce((n, t) => n + KN.turretLevel(t).ammoMax, 0);
+      const typeText = st.turrets.length
+        ? st.turrets.map(t => KN.turretLevel(t).name).join('、')
+        : '暂无炮塔';
+      const statText = st.turrets.length
+        ? st.turrets.map(t => {
+          const lv = KN.turretLevel(t);
+          return `${lv.damage} 伤害 / ${lv.shots} 连发`;
+        }).join('、')
+        : '';
       items.push({
         id: '__defense_head', kind: 'head', name: '炮塔',
-        desc: `${st.turrets.length}/${TS.maxCount} 座 · 箭矢 ${ammo}/${maxAmmo || 0} · 每座每夜维护 1 发`
+        desc: `${st.turrets.length}/${TS.maxCount} 座 · ${ammoLabel} ${ammo}/${maxAmmo || 0} · ${typeText}${statText ? ' · ' + statText : ''} · 每座每夜维护 1 发`
       });
       const base = TS.levels[0];
       const locked = st.night + 1 < TS.unlockNight;
@@ -976,18 +996,21 @@
       } else {
         items.push({ id: 'turret', name: `${base.name}位`, desc: '炮塔位已满。', cost: 0, locked: true, owned: true });
       }
-      const upgradeTarget = st.turrets.find(t => t.level < TS.levels.length);
-      if (upgradeTarget) {
-        const next = TS.levels.find(l => l.level === upgradeTarget.level + 1);
+      const upgradeInfo = KN.turretUpgradeInfo(st);
+      if (upgradeInfo) {
+        const next = upgradeInfo.next;
         items.push({
           id: 'turret_upgrade', name: `升级${next.name}`,
-          desc: `${next.desc}（优先升级未满级的一座）`, cost: TS.upgradeCost
+          desc: `${next.desc}${upgradeInfo.locked ? ` · 第 ${upgradeInfo.unlockNight} 夜解锁` : ''}（优先升级当前可升级的炮塔）`,
+          cost: upgradeInfo.cost, locked: upgradeInfo.locked
         });
+      } else if (st.turrets.length) {
+        items.push({ id: 'turret_upgrade', name: '炮塔已满级', desc: '所有炮塔均已升级到三星弓箭塔。', cost: 0, locked: true, owned: true });
       }
       if (st.turrets.length) {
         items.push({
-          id: 'turret_ammo', name: `炮塔箭矢 ×${TS.ammoPack}`,
-          desc: `当前箭矢 ${ammo}/${maxAmmo} 发${ammo >= maxAmmo ? '（箭矢已满）' : ''}；夜袭时每座炮塔维护消耗 1 发`, cost: TS.ammoPackCost,
+          id: 'turret_ammo', name: `炮塔${ammoLabel} ×${TS.ammoPack}`,
+          desc: `当前${ammoLabel} ${ammo}/${maxAmmo} 发${ammo >= maxAmmo ? `（${ammoLabel}已满）` : ''}；夜袭时每座炮塔维护消耗 1 发`, cost: TS.ammoPackCost,
           owned: ammo >= maxAmmo
         });
       }
@@ -1030,7 +1053,8 @@
     if (st.house.humans.length >= st.beds.capacity) hints.push('床位已满，先升级床铺。');
     if (st.reputation < 30) hints.push('你的名声臭了，来敲门的人会变少——来的也不是人。');
     if (st.facilities.combat && st.turrets.length === 0) hints.push('战斗区域还空着，可以建造弓箭塔。');
-    if (st.turrets.length && KN.turretTotalAmmo(st) === 0) hints.push('炮塔里没有箭矢，天亮记得补货。');
+    if (st.facilities.combat && !st.facilities.searchlight && st.night + 1 >= 8) hints.push('探照灯还没装，夜袭时能压低撞门伤害。');
+    if (st.turrets.length && KN.turretTotalAmmo(st) === 0) hints.push('炮塔里没有弹药，天亮记得补货。');
     el('shop-hint').textContent = hints.join(' ');
   }
 

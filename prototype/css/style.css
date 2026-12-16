@@ -862,13 +862,15 @@ kbd {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  gap: 10px;
   font-size: 16px;
   color: var(--dim);
   padding-bottom: 10px;
   border-bottom: 1px dashed var(--line);
 }
+.dawn-line > span { flex: 0 0 auto; white-space: nowrap; }
 .dawn-line:last-child { border-bottom: none; padding-bottom: 0; }
-.dawn-line b { font-family: var(--mono); font-size: 18px; font-weight: 400; }
+.dawn-line b { flex: 1 1 auto; min-width: 0; text-align: right; font-family: var(--mono); font-size: 18px; font-weight: 400; line-height: 1.35; }
 .dawn-line b.pos { color: #c8d3b8; }
 .dawn-line b.neg { color: #c98a72; }
 .dawn-line b.zero { color: var(--dim2); }

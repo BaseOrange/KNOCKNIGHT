@@ -611,7 +611,8 @@
     { id: 'lighting', name: '照明', cost: 25, desc: '观察必定给出完整信息' },
     { id: 'radio', name: '收音机', cost: 60, desc: '提前一夜听到播报（可能被篡改）' },
     { id: 'clinic', name: '医务室', cost: 80, desc: '夜半伤亡减半' },
-    { id: 'combat', name: '战斗区域', cost: 50, desc: '解锁战斗值守岗位与炮塔建造（平衡改编）' }
+    { id: 'combat', name: '战斗区域', cost: 50, desc: '解锁战斗值守岗位与炮塔建造（平衡改编）' },
+    { id: 'searchlight', name: '探照灯', cost: 90, unlockNight: 8, desc: '夜袭时炮塔每发伤害 +2，伪人撞门伤害 −2（平衡改编）' }
   ];
 
   /* ------------------------------------------------------------ 幸存者岗位
@@ -650,24 +651,31 @@
   };
 
   /* ------------------------------------------------------------ 战斗区域与炮塔
-   * 原著第 15–16 章出现弓箭塔，第 50/140/212 章继续升级；这里先做基础 Archer 塔的
-   * 平衡改编数值，后续远射/机枪/三星塔沿用 TURRETS 结构扩展。 */
+   * 原著第 15–16 章出现弓箭塔，第 50/140/212 章继续升级；这里的距离、射速与费用
+   * 均为原型平衡改编数值。upgradeCost 表示“升到该等级”的费用，unlockNight 表示
+   * 该等级从哪个夜晚开始可升级。 */
   const TURRETS = {
     maxCount: 2,
     unlockNight: 6,
     buildCost: 60,
-    upgradeCost: 60,
+    upgradeCost: 60, // 兼容旧代码与基础升级说明
     enemyHp: 12,
     combatJobBonus: 2,
     combatSpecialtyBonus: 2,
     combatLevelBonus: 1,
-    ammoPack: 6,
+    ammoLabel: '弹药',
+    ammoPack: 12,
     ammoPackCost: 5,
+    searchlightDamageBonus: 2,
+    searchlightBreachReduction: 2,
     levels: [
-      { level: 1, name: '弓箭塔', damage: 5, shots: 3, ammoMax: 9, desc: '基础炮塔：3 连发，每发 5 伤害，弹药上限 9' },
-      { level: 2, name: '加固弓箭塔', damage: 8, shots: 4, ammoMax: 12, desc: '升级炮塔：4 连发，每发 8 伤害，弹药上限 12' }
+      { level: 1, id: 'archer', name: '弓箭塔', unlockNight: 6, upgradeCost: 0, damage: 5, shots: 3, ammoMax: 9, desc: '基础炮塔：3 连发，每发 5 伤害，弹药上限 9' },
+      { level: 2, id: 'reinforced_archer', name: '加固弓箭塔', unlockNight: 6, upgradeCost: 60, damage: 8, shots: 4, ammoMax: 12, desc: '加固箭槽：4 连发，每发 8 伤害，弹药上限 12' },
+      { level: 3, id: 'rifle', name: '步枪炮塔', unlockNight: 10, upgradeCost: 120, damage: 14, shots: 6, ammoMax: 24, desc: '第 10 夜解锁：6 连发，每发 14 伤害，弹药上限 24' },
+      { level: 4, id: 'machinegun', name: '机枪炮塔', unlockNight: 16, upgradeCost: 220, damage: 9, shots: 18, ammoMax: 72, desc: '第 16 夜解锁：18 连发，每发 9 伤害，弹药上限 72' },
+      { level: 5, id: 'three_star_archer', name: '三星弓箭塔', unlockNight: 24, upgradeCost: 320, damage: 20, shots: 10, ammoMax: 50, desc: '第 24 夜解锁：10 连发，每发 20 伤害，弹药上限 50' }
     ],
-    note: '战斗区域、炮塔与战斗值守岗位为平衡改编；基础解锁夜数为第 6 夜。'
+    note: '战斗区域、探照灯、炮塔升级链与战斗值守岗位均为原型平衡改编；基础炮塔第 6 夜解锁，步枪/机枪/三星塔分别第 10/16/24 夜解锁。'
   };
 
   /* ------------------------------------------------------------ 苍白男事件 */

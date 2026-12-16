@@ -184,10 +184,14 @@
   const TURRET = D.TURRETS || {
     maxCount: 2, unlockNight: 6, buildCost: 60, upgradeCost: 60, enemyHp: 12,
     combatJobBonus: 2, combatSpecialtyBonus: 2, combatLevelBonus: 1,
-    ammoPack: 6, ammoPackCost: 5,
+    ammoLabel: '弹药', ammoPack: 12, ammoPackCost: 5,
+    searchlightDamageBonus: 2, searchlightBreachReduction: 2,
     levels: [
-      { level: 1, name: '弓箭塔', damage: 5, shots: 3, ammoMax: 9, desc: '' },
-      { level: 2, name: '加固弓箭塔', damage: 8, shots: 4, ammoMax: 12, desc: '' }
+      { level: 1, name: '弓箭塔', unlockNight: 6, upgradeCost: 0, damage: 5, shots: 3, ammoMax: 9, desc: '' },
+      { level: 2, name: '加固弓箭塔', unlockNight: 6, upgradeCost: 60, damage: 8, shots: 4, ammoMax: 12, desc: '' },
+      { level: 3, name: '步枪炮塔', unlockNight: 10, upgradeCost: 120, damage: 14, shots: 6, ammoMax: 24, desc: '' },
+      { level: 4, name: '机枪炮塔', unlockNight: 16, upgradeCost: 220, damage: 9, shots: 18, ammoMax: 72, desc: '' },
+      { level: 5, name: '三星弓箭塔', unlockNight: 24, upgradeCost: 320, damage: 20, shots: 10, ammoMax: 50, desc: '' }
     ]
   };
 
@@ -199,6 +203,7 @@
   function ensureDefense(st) {
     if (!st.facilities) st.facilities = {};
     if (st.facilities.combat === undefined) st.facilities.combat = false;
+    if (st.facilities.searchlight === undefined) st.facilities.searchlight = false;
     if (!Array.isArray(st.turrets)) st.turrets = [];
     st.turrets = st.turrets.slice(0, TURRET.maxCount);
     st.turrets.forEach((t, i) => {
@@ -216,6 +221,10 @@
     return st.turrets;
   }
 
+  function searchlightActive(st) {
+    return !!(st && st.facilities && st.facilities.searchlight);
+  }
+
   function turretTotalAmmo(st) {
     return ensureDefense(st).reduce((n, t) => n + (t.ammo || 0), 0);
   }
@@ -228,6 +237,22 @@
     if (guards.some(h => h.specialty === 'combat')) bonus += TURRET.combatSpecialtyBonus || 0;
     if (guards.some(h => (h.level || 1) >= 2)) bonus += TURRET.combatLevelBonus || 0;
     return bonus;
+  }
+
+  function turretUpgradeInfo(st) {
+    const turrets = ensureDefense(st);
+    let locked = null;
+    for (const t of turrets) {
+      if (t.level >= TURRET.levels.length) continue;
+      const next = TURRET.levels[t.level];
+      if (!next) continue;
+      const unlock = next.unlockNight || TURRET.unlockNight;
+      const cost = next.upgradeCost != null ? next.upgradeCost : TURRET.upgradeCost;
+      const info = { turret: t, next, cost, unlockNight: unlock, locked: (st.night + 1) < unlock };
+      if (!info.locked) return info;
+      if (!locked) locked = info;
+    }
+    return locked;
   }
 
   function consumeTurretMaintenance(st) {
@@ -247,12 +272,16 @@
     const imps = Math.max(0, impostors == null ? (st.house.impostors || 0) : impostors);
     const enemyHp = imps * TURRET.enemyHp;
     const bonus = combatBonus(st);
+    const light = searchlightActive(st);
+    const lightBonus = light ? (TURRET.searchlightDamageBonus || 0) : 0;
     const battle = {
       night: st.night,
       impostors: imps,
       enemyHp,
       turrets: turrets.length,
       bonus,
+      searchlight: light,
+      lightBonus,
       shots: 0,
       damage: 0,
       killed: 0,
@@ -265,7 +294,7 @@
     let total = 0;
     turrets.forEach(t => {
       const lv = turretLevel(t);
-      const dmg = (lv.damage || 0) + bonus;
+      const dmg = (lv.damage || 0) + bonus + lightBonus;
       for (let i = 0; i < (lv.shots || 0) && t.ammo > 0 && total < enemyHp; i++) {
         t.ammo -= 1;
         total += dmg;
@@ -330,7 +359,7 @@
       canonDead: [],
       door: { level: 1, hp: 10, max: 10 },
       beds: { level: 1, capacity: 4 },
-      facilities: { kitchen: false, workshop: false, lighting: false, radio: false, clinic: false, combat: false },
+      facilities: { kitchen: false, workshop: false, lighting: false, radio: false, clinic: false, combat: false, searchlight: false },
       turrets: [],
       turretNextId: 1,
       battle: null,
@@ -1557,12 +1586,18 @@
     if (st.house.impostors > 0) {
       ensureDefense(st);
       const maintenance = consumeTurretMaintenance(st);
-      const dmg = 6 * st.house.impostors + randInt(st, 2, 8);
+      let dmg = 6 * st.house.impostors + randInt(st, 2, 8);
+      let lightReduced = 0;
+      if (searchlightActive(st)) {
+        lightReduced = Math.min(dmg, TURRET.searchlightBreachReduction || 0);
+        dmg -= lightReduced;
+      }
       st.door.hp = Math.max(0, st.door.hp - dmg);
       ev.push({
         type: 'door',
         text: `门被撞了三下，门框上落了灰。耐久 −${dmg}。` +
-          (maintenance > 0 ? `炮塔夜间维护：箭矢 −${maintenance}。` : '')
+          (maintenance > 0 ? `炮塔夜间维护：弹药 −${maintenance}。` : '') +
+          (lightReduced > 0 ? `探照灯扫过走廊，撞击伤害 −${lightReduced}。` : '')
       });
       if (st.door.hp <= 0) {
         const battle = resolveDefense(st);
@@ -1570,16 +1605,18 @@
         if (battle.held) {
           ev.push({
             type: 'battle',
-            text: `炮塔开火了。箭矢 −${battle.shots}，削去 ${battle.damage} 点攻势，击退 ${battle.killed} 个伪人。门已经碎了，但屋里还活着。`
+            text: `炮塔开火了。弹药 −${battle.shots}，削去 ${battle.damage} 点攻势，击退 ${battle.killed} 个伪人。` +
+              (battle.searchlight ? `探照灯增伤 +${battle.lightBonus}/发。` : '') +
+              `门已经碎了，但屋里还活着。`
           });
           clearHouseImpostors(st);
         } else {
           const tail = battle.turrets > 0
             ? (battle.shots > 0
-              ? `炮塔开火了。箭矢 −${battle.shots}，只削去 ${battle.damage} 点攻势。${battle.killed} 个伪人倒下，剩下的撞开了门。`
-              : '炮塔没有可用的箭矢，没能拦住它们。')
+              ? `炮塔开火了。弹药 −${battle.shots}，只削去 ${battle.damage} 点攻势。${battle.killed} 个伪人倒下，剩下的撞开了门。`
+              : '炮塔没有可用的弹药，没能拦住它们。')
             : '没有炮塔能拦住它们。';
-          ev.push({ type: 'battle', text: tail });
+          ev.push({ type: 'battle', text: tail + (battle.searchlight ? `探照灯增伤 +${battle.lightBonus}/发。` : '') });
           st.over = {
             type: 'breach',
             text: (battle.turrets > 0
@@ -1852,11 +1889,13 @@
     }
     if (itemId === 'turret_upgrade') {
       if (!st.turrets.length) return { ok: false, reason: '还没有炮塔' };
-      const target = st.turrets.find(t => t.level < TURRET.levels.length);
-      if (!target) return { ok: false, reason: '所有炮塔已满级' };
-      if (st.gold < TURRET.upgradeCost) return { ok: false, reason: '金币不够' };
-      const next = TURRET.levels.find(l => l.level === target.level + 1) || TURRET.levels[TURRET.levels.length - 1];
-      st.gold -= TURRET.upgradeCost;
+      const info = turretUpgradeInfo(st);
+      if (!info) return { ok: false, reason: '所有炮塔已满级' };
+      if (info.locked) return { ok: false, reason: `第 ${info.unlockNight} 夜解锁` };
+      if (st.gold < info.cost) return { ok: false, reason: '金币不够' };
+      const target = info.turret;
+      const next = info.next;
+      st.gold -= info.cost;
       const oldMax = turretLevel(target).ammoMax;
       target.level = next.level;
       target.ammo = Math.min(next.ammoMax, target.ammo + (next.ammoMax - oldMax));
@@ -1876,14 +1915,15 @@
         left -= take;
         added += take;
       });
-      if (!added) return { ok: false, reason: '炮塔箭矢已满' };
+      if (!added) return { ok: false, reason: '炮塔弹药已满' };
       st.gold -= TURRET.ammoPackCost;
       track(st, 'upgrade', { id: 'turret_ammo', added });
-      return { ok: true, name: `炮塔箭矢 ×${added}` };
+      return { ok: true, name: `炮塔弹药 ×${added}` };
     }
     const fac = D.FACILITIES.find(f => f.id === itemId);
     if (fac) {
       if (st.facilities[fac.id]) return { ok: false, reason: '已经有了' };
+      if (fac.unlockNight && st.night + 1 < fac.unlockNight) return { ok: false, reason: `第 ${fac.unlockNight} 夜解锁` };
       if (st.gold < fac.cost) return { ok: false, reason: '金币不够' };
       st.gold -= fac.cost;
       st.facilities[fac.id] = true;
@@ -1930,6 +1970,7 @@
     ensureRooms, roomDef, roomUnlocked, protectionActive, roomProtected,
     roomCount, autoRoom, assignRoom, roomSummary, toxinChance, pickKillVictim, toxinKillChance,
     turretLevel, turretTotalAmmo, combatBonus, resolveDefense,
+    searchlightActive, turretUpgradeInfo,
     beginPaleMan, paleManTick, paleManElapse, paleManPause, paleManResume,
     paleManOpen, paleManAnswer, resolvePaleMan, leavePaleMan, paleManActive, paleRequirement,
     current, track, D

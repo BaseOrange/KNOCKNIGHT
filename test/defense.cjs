@@ -27,12 +27,17 @@ function foxhole(seed, night) {
 {
   const st = KN.createRun(20261215);
   const TS = KN.D.TURRETS;
-  assert(TS && TS.levels.length === 2, '炮塔数据包含两个等级');
+  assert(TS && TS.levels.length === 5, '炮塔数据包含完整五级升级链');
   assert(TS.levels[0].damage === 5 && TS.levels[0].shots === 3 && TS.levels[0].ammoMax === 9, '基础弓箭塔 5 伤害 / 3 连发 / 9 弹药');
   assert(TS.levels[1].damage === 8 && TS.levels[1].shots === 4 && TS.levels[1].ammoMax === 12, '加固弓箭塔 8 伤害 / 4 连发 / 12 弹药');
+  assert(TS.levels[2].name === '步枪炮塔' && TS.levels[2].damage === 14 && TS.levels[2].shots === 6 && TS.levels[2].upgradeCost === 120 && TS.levels[2].unlockNight === 10, '步枪炮塔第 10 夜解锁，120 金，14 伤害 / 6 连发');
+  assert(TS.levels[3].name === '机枪炮塔' && TS.levels[3].damage === 9 && TS.levels[3].shots === 18 && TS.levels[3].upgradeCost === 220 && TS.levels[3].unlockNight === 16, '机枪炮塔第 16 夜解锁，220 金，9 伤害 / 18 连发');
+  assert(TS.levels[4].name === '三星弓箭塔' && TS.levels[4].damage === 20 && TS.levels[4].shots === 10 && TS.levels[4].upgradeCost === 320 && TS.levels[4].unlockNight === 24, '三星弓箭塔第 24 夜解锁，320 金，20 伤害 / 10 连发');
+  assert(TS.ammoPack === 12 && TS.ammoLabel === '弹药' && TS.searchlightDamageBonus === 2 && TS.searchlightBreachReduction === 2, '弹药包 12 发与探照灯增伤/减伤参数');
   assert(TS.unlockNight === 6 && TS.buildCost === 60 && TS.upgradeCost === 60, '炮塔第 6 夜解锁，建造与升级 60 金');
   assert(TS.enemyHp === 12 && TS.combatJobBonus === 2 && TS.combatSpecialtyBonus === 2 && TS.combatLevelBonus === 1, '夜战敌人血量与岗位加成参数');
   assert(KN.D.FACILITIES.some(f => f.id === 'combat' && f.cost === 50), '新增战斗区域设施（50 金）');
+  assert(KN.D.FACILITIES.some(f => f.id === 'searchlight' && f.cost === 90 && f.unlockNight === 8), '新增探照灯设施（90 金，第 8 夜解锁）');
   assert(KN.D.JOBS.some(j => j.id === 'combat' && j.facility === 'combat'), '新增战斗值守岗位');
   assert(KN.D.RECRUIT_POOL.some(c => c.specialty === 'combat'), '候选池包含战斗专长住户');
   assert(Array.isArray(st.turrets) && st.turrets.length === 0 && st.facilities.combat === false, '初始没有炮塔且战斗区域未建');
@@ -60,14 +65,18 @@ function foxhole(seed, night) {
   const up2 = KN.buy(st, 'turret_upgrade');
   assert(up2.ok && st.turrets[1].level === 2 && st.turrets[0].level === 2 && st.gold === 210, '第二座也会被升级');
   const up3 = KN.buy(st, 'turret_upgrade');
-  assert(!up3.ok && up3.reason.includes('满级'), '全部满级后不能继续升级');
+  assert(!up3.ok && up3.reason.includes('第 10 夜'), '第 6 夜阶段不能提前升级步枪炮塔');
+  st.night = 9;
+  const rifle = KN.buy(st, 'turret_upgrade');
+  assert(rifle.ok && st.turrets[0].level === 3 && st.turrets[0].ammo === 24 && st.gold === 90, '第 10 夜可升级步枪炮塔并补满新增弹药');
   st.turrets[0].ammo = 2;
   st.turrets[1].ammo = 12;
+  st.gold = 100;
   const ammo = KN.buy(st, 'turret_ammo');
-  assert(ammo.ok && st.turrets[0].ammo === 8 && st.turrets[1].ammo === 12 && st.gold === 205, '箭矢包补充 6 发，优先补未满的炮塔');
+  assert(ammo.ok && st.turrets[0].ammo === 14 && st.turrets[1].ammo === 12 && st.gold === 95, '弹药包补充 12 发，优先补未满的炮塔');
   st.turrets.forEach(t => { t.ammo = KN.turretLevel(t).ammoMax; });
   const full = KN.buy(st, 'turret_ammo');
-  assert(!full.ok && full.reason.includes('已满'), '箭矢全满时不能购买');
+  assert(!full.ok && full.reason.includes('已满'), '弹药全满时不能购买');
   st.gold = 0;
   const poor = KN.buy(st, 'turret_ammo');
   assert(!poor.ok && poor.reason.includes('金币'), '金币不足时不能补箭');
@@ -165,7 +174,7 @@ function foxhole(seed, night) {
   const settle = KN.finishNight(st);
   const b = settle.battle;
   assert(b && b.maintenance === 1 && b.shots === 0 && b.damage === 0 && !b.held, '最后 1 发被维护消耗，炮塔无弹可发');
-  assert(st.over && settle.events.some(e => e.type === 'battle' && e.text.includes('没有可用的箭矢')), '无弹可用时仍会记录炮塔迎击失败');
+  assert(st.over && settle.events.some(e => e.type === 'battle' && e.text.includes('没有可用的弹药')), '无弹可用时仍会记录炮塔迎击失败');
 }
 
 /* ---------- 旧存档迁移与夜晚重置 ---------- */
