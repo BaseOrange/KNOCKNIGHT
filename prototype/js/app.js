@@ -138,17 +138,18 @@
       const canon = h.canon ? D.CANON.find(c => c.id === h.canon) : null;
       const job = jobNameOf(h.assignment);
       const jobText = job ? ' · ' + job : '';
+      const floorText = (KN.floorDef && KN.floorDef(h.floor || 1) ? KN.floorDef(h.floor || 1).name : '一层');
       if (canon) {
         const role = h.survivorType ? h.survivorType + ' · ' + canon.role : canon.role;
         const artId = canon.art || canon.id;
         return `<button class="resident canon" data-human="${h.id}" data-canon="${canon.id}" title="查看档案与岗位">
           <span class="res-thumb">${Art.npcPortrait(artId)}<img src="assets/art/npc/canon-${artId}.png" alt="" onerror="this.style.display='none'"></span>
-          <span class="res-info"><b>${h.name}</b><small>${role}${jobText}</small></span>
+          <span class="res-info"><b>${h.name}</b><small>${role}${jobText} · ${floorText}</small></span>
         </button>`;
       }
       return `<button class="resident" data-human="${h.id}" title="查看档案与岗位">
         <span class="res-dot"></span>
-        <span class="res-info"><b>${h.name}</b><small>${h.profession || h.survivorType || h.tag || '屋内住户'}${jobText}</small></span>
+        <span class="res-info"><b>${h.name}</b><small>${h.profession || h.survivorType || h.tag || '屋内住户'}${jobText} · ${floorText}</small></span>
       </button>`;
     }).join('');
     lists.forEach(list => { list.innerHTML = html; });
@@ -180,6 +181,7 @@
       : '「先让我干活吧。」';
     renderJobMenu(h);
     renderRoomMenu(h);
+    renderFloorMenu(h);
     el('resident-modal').classList.add('on');
   }
 
@@ -214,7 +216,7 @@
     wrap.innerHTML = (D.ROOMS || []).map(r => {
       const locked = !KN.roomUnlocked(st, r.id);
       const active = (h.room || 'main') === r.id;
-      const used = KN.roomCount(st, r.id, false) - (active ? 1 : 0);
+      const used = KN.roomCount(st, r.id, false, h.floor || 1) - (active ? 1 : 0);
       const full = r.capacity != null && !active && used >= r.capacity;
       const protectedNow = KN.roomProtected(st, r.id);
       const tip = locked
@@ -228,8 +230,26 @@
       </button>`;
     }).join('');
     el('rm-room-hint').textContent = summary.protectionActive
-      ? `已保护 ${summary.protectedHumans}/${st.house.humans.length} 人；${summary.protectedHumans}/${st.house.humans.length} 人处于受保护房间。`
+      ? `本层已保护 ${summary.floorProtected}/${summary.floorHumans} 人；主宿舍与重要房间在门 Lv.5 后生效。`
       : `门当前 Lv.${st.door.level}；升到 Lv.5 后房间保护生效。`;
+  }
+
+  function renderFloorMenu(h) {
+    const wrap = el('rm-floor-buttons');
+    if (!wrap || !KN.buildingSummary) return;
+    const summary = KN.buildingSummary(st);
+    const current = KN.floorDef(h.floor || 1) || { name: '一层' };
+    el('rm-floor-state').textContent = `当前：${current.name}`;
+    const canMove = st.phase === 'settle';
+    wrap.innerHTML = summary.floors.filter(f => f.unlocked).map(f => {
+      const active = (h.floor || 1) === f.floor;
+      const full = !active && f.humans >= f.capacity;
+      return `<button class="rm-job-btn ${active ? 'active' : ''}" data-floor-move="${h.id}" data-floor="${f.floor}"
+        ${(!canMove || active || full) ? 'disabled' : ''} title="${active ? '当前所在楼层' : full ? '该层床位已满' : `迁移到${f.name}`}">
+        <b>${f.name}</b><small>${full ? '已满' : `${f.humans}/${f.capacity} 床位`}${active ? ' · 当前' : ''}</small>
+      </button>`;
+    }).join('');
+    el('rm-floor-hint').textContent = `每层 ${summary.perFloor} 床位；各层独立计容量、房间保护和炮塔。只能在白天迁移住户。`;
   }
 
   function onAssign(humanId, jobId) {
@@ -251,6 +271,22 @@
     renderHUD();
     renderJobMenu(r.human);
     renderRoomMenu(r.human);
+    save();
+  }
+
+  function onMoveFloor(humanId, floorNo) {
+    const r = KN.moveHumanFloor(st, humanId, Number(floorNo));
+    if (!r.ok) { toast(r.reason); return; }
+    toast(r.text);
+    SFX.play('click', 600);
+    renderHUD();
+    renderResidents();
+    renderShop();
+    const h = st.house.humans.find(x => x.id === humanId);
+    if (h) {
+      renderRoomMenu(h);
+      renderFloorMenu(h);
+    }
     save();
   }
 
@@ -911,11 +947,41 @@
     rememberHumans();
     el('shop-gold').textContent = st.gold;
     const items = [];
+    const bs = KN.buildingSummary ? KN.buildingSummary(st) : null;
+    if (bs) {
+      items.push({
+        id: '__building_head', kind: 'head', name: '建筑',
+        desc: `${bs.currentName} · 已开放 ${bs.unlocked}/${bs.floors.length} 层 · 每层 ${bs.perFloor} 床位 · 总容量 ${bs.capacity} 人 · 当前层 ${bs.currentHumans}/${bs.perFloor} 人`
+      });
+      bs.floors.forEach(f => {
+        items.push({
+          id: '__floor_' + f.floor, kind: 'floor', floor: f,
+          name: f.active ? `当前 · ${f.name}` : `${f.unlocked ? '切换至' : ''}${f.name}`,
+          desc: `住户 ${f.humans}/${f.capacity} · 伪人 ${f.impostors} · 炮塔 ${f.turrets}/${f.turretCapacity}` +
+            (f.unlocked ? ` · ${f.basis || ''}` : ` · 第 ${f.unlockNight} 夜解锁${f.name}`),
+          cost: 0, locked: !f.unlocked, owned: f.active,
+          tag: f.active ? '当前楼层' : !f.unlocked ? `第 ${f.unlockNight} 夜解锁` : '切换'
+        });
+      });
+      if (bs.next) {
+        const nf = bs.next;
+        items.push({
+          id: 'floor', name: `解锁${nf.name}`,
+          desc: `每层 ${bs.perFloor} 床位 → 总容量 ${bs.capacity + bs.perFloor} 床位 · 第 ${nf.unlockNight} 夜解锁${nf.locked ? '' : ' · 费用为平衡改编'}`,
+          cost: nf.cost, locked: nf.locked
+        });
+      } else {
+        items.push({ id: 'floor', name: '建筑已满级', desc: '全部楼层已开放。', cost: 0, locked: true, owned: true });
+      }
+    }
 
     if (st.recruits && st.recruits.length) {
-      items.push({ id: '__recruit_head', kind: 'head', name: '投奔者', desc: `${st.house.humans.length}/${st.beds.capacity} 床位` });
+      const curFloor = bs ? bs.current : 1;
+      const curCap = bs ? bs.perFloor : st.beds.capacity;
+      const curHumans = KN.floorCount ? KN.floorCount(st, curFloor) : st.house.humans.length;
+      items.push({ id: '__recruit_head', kind: 'head', name: '投奔者', desc: `${bs ? bs.currentName : '一层'} ${curHumans}/${curCap} 床位 · 全屋 ${st.house.humans.length}/${st.beds.capacity}` });
       st.recruits.forEach(c => {
-        const noBed = st.house.humans.length >= st.beds.capacity;
+        const noBed = curHumans >= curCap;
         const key = D.JOBS.find(j => j.id === c.specialty);
         items.push({
           id: 'recruit_' + c.id, kind: 'recruit', recruit: c, name: c.name,
@@ -942,7 +1008,8 @@
 
     const nb = D.BEDS.find(b => b.level === st.beds.level + 1);
     if (nb) {
-      items.push({ id: 'beds', name: nb.name, desc: `床位上限 ${nb.capacity} 人`, cost: nb.cost });
+      const totalCap = nb.capacity * (bs ? bs.unlocked : 1);
+      items.push({ id: 'beds', name: nb.name, desc: `每层 ${nb.capacity} 人 · 当前开放 ${bs ? bs.unlocked : 1} 层 → 总容量 ${totalCap} 人`, cost: nb.cost });
     } else {
       items.push({ id: 'beds', name: '分区宿舍', desc: '床位已满配。', cost: 0, locked: true, owned: true });
     }
@@ -981,11 +1048,12 @@
         : '';
       items.push({
         id: '__defense_head', kind: 'head', name: '炮塔',
-        desc: `${st.turrets.length}/${TS.maxCount} 座 · ${ammoLabel} ${ammo}/${maxAmmo || 0} · ${typeText}${statText ? ' · ' + statText : ''} · 每座每夜维护 1 发`
+        desc: `当前层 ${KN.floorTurretCount ? KN.floorTurretCount(st) : st.turrets.length}/${TS.maxCount} 座 · 全屋 ${st.turrets.length}/${KN.turretCapacity ? KN.turretCapacity(st) : TS.maxCount} 座 · ${ammoLabel} ${ammo}/${maxAmmo || 0} · ${typeText}${statText ? ' · ' + statText : ''} · 每座每夜维护 1 发`
       });
       const base = TS.levels[0];
       const locked = st.night + 1 < TS.unlockNight;
-      if (st.turrets.length < TS.maxCount) {
+      const floorFull = KN.floorTurretCount ? KN.floorTurretCount(st) >= TS.maxCount : st.turrets.length >= TS.maxCount;
+      if (!floorFull) {
         items.push({
           id: 'turret',
           name: `建造${base.name}`,
@@ -994,7 +1062,7 @@
           locked
         });
       } else {
-        items.push({ id: 'turret', name: `${base.name}位`, desc: '炮塔位已满。', cost: 0, locked: true, owned: true });
+        items.push({ id: 'turret', name: `${base.name}位`, desc: '本层炮塔位已满；切换楼层后可在另一层建造。', cost: 0, locked: true, owned: true });
       }
       const upgradeInfo = KN.turretUpgradeInfo(st);
       if (upgradeInfo) {
@@ -1021,20 +1089,25 @@
         return `<div class="shop-section"><span>${it.name}</span><small>${it.desc}</small></div>`;
       }
       const poor = st.gold < it.cost;
-      const costText = it.owned ? '已有'
+      const costText = it.kind === 'floor' ? (it.tag || '切换')
+        : it.owned ? '已有'
+        : it.id === 'floor' ? (poor ? `${it.cost} 金 · 差 ${it.cost - st.gold}` : `${it.cost} 金`)
         : it.locked ? '未解锁'
         : poor ? `${it.cost} 金 · 差 ${it.cost - st.gold}` : `${it.cost} 金`;
-      const kind = it.kind === 'recruit' ? 'recruit' : '';
+      const kind = it.kind === 'recruit' ? 'recruit' : it.kind === 'floor' ? 'floor' : '';
       const attr = it.kind === 'recruit'
         ? `data-recruit="${it.recruit.id}"`
+        : it.kind === 'floor'
+        ? `data-floor-switch="${it.floor.floor}"`
         : `data-buy="${it.id}"`;
+      const clickable = !(it.owned || it.locked);
       return `<div class="shop-item ${kind} ${it.owned ? 'owned' : ''} ${it.locked ? 'locked' : ''} ${poor && !it.owned && !it.locked ? 'poor' : ''}"
-        ${it.owned || it.locked ? '' : attr}>
+        ${clickable ? attr : ''}>
         <div class="si-main">
           <div class="si-name">${it.name}</div>
           <div class="si-desc">${it.desc}</div>
         </div>
-        <div class="si-cost ${poor ? 'no' : ''}">${costText}</div>
+        <div class="si-cost ${poor && it.kind !== 'floor' ? 'no' : ''}">${costText}</div>
       </div>`;
     }).join('');
 
@@ -1050,7 +1123,8 @@
       }
     }
     if (st.food <= st.house.humans.length * 2) hints.push('食物最多撑两天。');
-    if (st.house.humans.length >= st.beds.capacity) hints.push('床位已满，先升级床铺。');
+    if (bs && KN.floorCount(st, bs.current) >= bs.perFloor) hints.push(`${bs.currentName}床位已满，先升级床铺或切换楼层。`);
+    else if (st.house.humans.length >= st.beds.capacity) hints.push('床位已满，先升级床铺。');
     if (st.reputation < 30) hints.push('你的名声臭了，来敲门的人会变少——来的也不是人。');
     if (st.facilities.combat && st.turrets.length === 0) hints.push('战斗区域还空着，可以建造弓箭塔。');
     if (st.facilities.combat && !st.facilities.searchlight && st.night + 1 >= 8) hints.push('探照灯还没装，夜袭时能压低撞门伤害。');
@@ -1275,6 +1349,17 @@
     el('art').addEventListener('click', backToDoor);
 
     el('shop-list').addEventListener('click', e => {
+      const floor = e.target.closest('[data-floor-switch]');
+      if (floor) {
+        const r = KN.switchFloor(st, Number(floor.dataset.floorSwitch));
+        if (!r.ok) { toast(r.reason); return; }
+        toast(r.text);
+        SFX.play('click', 640);
+        renderResidents();
+        renderShop();
+        save();
+        return;
+      }
       const item = e.target.closest('[data-buy]');
       if (item) { onBuy(item.dataset.buy); return; }
       const rec = e.target.closest('[data-recruit]');
@@ -1295,6 +1380,11 @@
     if (roomWrap) roomWrap.addEventListener('click', e => {
       const b = e.target.closest('[data-room-assign]');
       if (b && !b.disabled) onAssignRoom(b.dataset.roomAssign, b.dataset.room);
+    });
+    const floorWrap = el('rm-floor-buttons');
+    if (floorWrap) floorWrap.addEventListener('click', e => {
+      const b = e.target.closest('[data-floor-move]');
+      if (b && !b.disabled) onMoveFloor(b.dataset.floorMove, b.dataset.floor);
     });
     el('rm-close').addEventListener('click', closeResidentModal);
     el('resident-modal').addEventListener('click', e => {

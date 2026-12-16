@@ -776,6 +776,20 @@
     note: '伪人夜间行动前释放毒素，使普通隔间住客深睡；释放概率与夜杀加成为平衡改编。'
   };
 
+  /* M5 第四切片：建筑层级与楼层迁移
+   * 原著第 10 夜（前 10 夜节奏）迁入第二层；原著第 26 章出现建筑第三层。
+   * 费用、每层床位上限与解锁夜数为平衡改编；每层按当前床位等级独立提供容量。
+   */
+  const BUILDING = {
+    floorCapacityNote: '每层容量 = 当前床位等级容量（单人床 ×4 / 双层床 / 通铺 / 分区宿舍）',
+    unlockBedHint: '扩建后总床位上限按当前床位等级 × 已开放楼层数计算',
+    floors: [
+      { floor: 1, name: '一层', cost: 0, unlockNight: 1, basis: '初始楼层' },
+      { floor: 2, name: '二层', cost: 120, unlockNight: 10, basis: '前 10 夜节奏第 10 夜迁入第二层；费用为平衡改编' },
+      { floor: 3, name: '三层', cost: 300, unlockNight: 26, basis: '原著第 26 章建筑第三层；费用与夜数为平衡改编' }
+    ]
+  };
+
   /* ------------------------------------------------------------------ 文案 */
   const TEXT = {
     rule1: '白天不能出门。',
@@ -796,7 +810,7 @@
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
-    KILL_BOARD, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN,
+    KILL_BOARD, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, JOBS, RECRUIT_POOL, RECRUIT_RULES, ECONOMY, TURRETS, TEXT
   };

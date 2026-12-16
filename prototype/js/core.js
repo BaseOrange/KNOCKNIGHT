@@ -40,6 +40,9 @@
     baseChance: 0.45, lightingReduction: 0.15, clinicReduction: 0.10,
     minChance: 0.10, unprotectedKillBonus: 0.15
   };
+  const BUILDING = D.BUILDING || {
+    floors: [{ floor: 1, name: '一层', cost: 0, unlockNight: 1, basis: '初始楼层' }]
+  };
 
   /* ------------------------------------------------------------------ 随机 */
   function rnd(st) {
@@ -67,10 +70,12 @@
     if (h.trait == null) h.trait = h.canon ? '原著同伴' : '普通人';
     if (h.specialty === undefined) h.specialty = h.job === 'doctor' ? 'clinic' : '';
     if (!h.room) h.room = 'main';
+    if (!h.floor) h.floor = (st.building && st.building.current) || 1;
     return h;
   }
 
   function ensureHumans(st) {
+    ensureBuilding(st);
     if (!st.facilities) st.facilities = {};
     if (st.facilities.workshop === undefined) st.facilities.workshop = false;
     if (!st.house) st.house = { humans: [], impostors: 0, killed: 0 };
@@ -85,6 +90,7 @@
 
   /* M3：记录已进屋的隐藏伪人；旧测试/旧存档只有数字时继续走原逻辑。 */
   function ensureImpostors(st) {
+    ensureBuilding(st);
     if (!st.house) st.house = { humans: [], impostors: 0, killed: 0 };
     if (!Array.isArray(st.house.impostorList)) st.house.impostorList = [];
     if (!Array.isArray(st.house.incidents)) st.house.incidents = [];
@@ -117,6 +123,7 @@
   }
 
   function ensureRooms(st) {
+    ensureBuilding(st);
     if (!st.house) st.house = { humans: [], impostors: 0, killed: 0 };
     if (!Array.isArray(st.house.humans)) st.house.humans = [];
     ensureImpostors(st);
@@ -130,21 +137,25 @@
     return st.house;
   }
 
-  function roomCount(st, roomId, includeImpostors) {
+  function roomCount(st, roomId, includeImpostors, floorNo) {
     if (!st.house) return 0;
-    let n = (st.house.humans || []).filter(h => (h.room || 'main') === roomId).length;
+    const b = ensureBuilding(st);
+    const f = floorNo == null ? b.current : clamp(Math.floor(Number(floorNo) || 1), 1, b.unlocked);
+    let n = (st.house.humans || []).filter(h => (h.floor || 1) === f && (h.room || 'main') === roomId).length;
     if (includeImpostors) {
-      n += (st.house.impostorList || []).filter(r => !r.killed && r.room === roomId).length;
+      n += (st.house.impostorList || []).filter(r => !r.killed && (r.floor || 1) === f && r.room === roomId).length;
     }
     return n;
   }
 
-  function autoRoom(st, includeImpostors) {
+  function autoRoom(st, includeImpostors, floorNo) {
+    const b = ensureBuilding(st);
+    const f = floorNo == null ? b.current : clamp(Math.floor(Number(floorNo) || 1), 1, b.unlocked);
     for (const id of ['main', 'r1', 'r2']) {
       if (!roomUnlocked(st, id)) continue;
       const room = roomDef(id);
       const cap = room && room.capacity != null ? room.capacity : ROOM_RULES.protectCapacity;
-      if (roomCount(st, id, !!includeImpostors) < cap) return id;
+      if (roomCount(st, id, !!includeImpostors, f) < cap) return id;
     }
     return 'common';
   }
@@ -157,8 +168,9 @@
     const room = roomDef(roomId);
     if (!room) return { ok: false, reason: '没有这个房间' };
     if (!roomUnlocked(st, roomId)) return { ok: false, reason: `门耐久升到 Lv.${room.unlockDoorLevel || 5} 后解锁` };
+    const hFloor = h.floor || 1;
     if (room.capacity != null && h.room !== roomId) {
-      const used = st.house.humans.filter(x => x !== h && x.room === roomId).length;
+      const used = st.house.humans.filter(x => x !== h && (x.floor || 1) === hFloor && x.room === roomId).length;
       if (used >= room.capacity) return { ok: false, reason: `${room.name}已住满` };
     }
     h.room = roomId;
@@ -168,15 +180,201 @@
 
   function roomSummary(st) {
     ensureRooms(st);
+    const b = ensureBuilding(st);
     const active = protectionActive(st);
     const protectedHumans = st.house.humans.filter(h => roomProtected(st, h.room)).length;
     const importantUnlocked = ROOMS.filter(r => r.important && roomUnlocked(st, r.id)).length;
+    const floorHumans = st.house.humans.filter(h => (h.floor || 1) === b.current);
     return {
       protectionActive: active,
       importantUnlocked,
       protectedHumans,
       vulnerableHumans: st.house.humans.length - protectedHumans,
+      floorProtected: floorHumans.filter(h => roomProtected(st, h.room)).length,
+      floorHumans: floorHumans.length,
+      floor: b.current,
       toxin: st.house.toxin || null
+    };
+  }
+
+  /* -------------------------------------------------------- M5 建筑与楼层 */
+  function floorList() {
+    return (BUILDING.floors || []).slice().sort((a, b) => a.floor - b.floor);
+  }
+
+  function floorDef(floorNo) {
+    const n = Number(floorNo);
+    return floorList().find(f => f.floor === n) || null;
+  }
+
+  function bedDefFor(st) {
+    const level = st && st.beds ? st.beds.level : 1;
+    return (D.BEDS || []).find(b => b.level === level) || (D.BEDS && D.BEDS[0]) || { level: 1, capacity: 4 };
+  }
+
+  function floorBedCapacity(st) {
+    return bedDefFor(st).capacity;
+  }
+
+  function ensureBuilding(st) {
+    if (!st.building || typeof st.building !== 'object') st.building = { unlocked: 1, current: 1 };
+    const defs = floorList();
+    const maxFloor = defs.length ? defs[defs.length - 1].floor : 1;
+    const unlocked = clamp(Math.floor(Number(st.building.unlocked) || 1), 1, maxFloor);
+    const current = clamp(Math.floor(Number(st.building.current) || 1), 1, unlocked);
+    st.building.unlocked = unlocked;
+    st.building.current = current;
+    if (!st.house) st.house = { humans: [], impostors: 0, killed: 0 };
+    if (Array.isArray(st.house.humans)) {
+      st.house.humans.forEach(h => {
+        h.floor = clamp(Math.floor(Number(h.floor) || 1), 1, unlocked);
+      });
+    }
+    if (Array.isArray(st.house.impostorList)) {
+      st.house.impostorList.forEach(r => {
+        r.floor = clamp(Math.floor(Number(r.floor) || 1), 1, unlocked);
+      });
+    }
+    if (Array.isArray(st.turrets)) {
+      st.turrets.forEach(t => {
+        t.floor = clamp(Math.floor(Number(t.floor) || 1), 1, unlocked);
+      });
+    }
+    if (!st.beds) st.beds = { level: 1, capacity: 4 };
+    st.beds.perFloor = floorBedCapacity(st);
+    st.beds.capacity = st.beds.perFloor * unlocked;
+    return st.building;
+  }
+
+  function currentFloor(st) {
+    return ensureBuilding(st).current;
+  }
+
+  function floorUnlocked(st, floorNo) {
+    const b = ensureBuilding(st);
+    const n = Math.floor(Number(floorNo));
+    return Number.isFinite(n) && n >= 1 && n <= b.unlocked;
+  }
+
+  function nextFloorDef(st) {
+    const b = ensureBuilding(st);
+    return floorList().find(f => f.floor === b.unlocked + 1) || null;
+  }
+
+  function switchFloor(st, floorNo) {
+    if (!st) return { ok: false, reason: '没有存档' };
+    if (st.phase !== 'settle') return { ok: false, reason: '天亮后才能切换楼层' };
+    const b = ensureBuilding(st);
+    const n = Math.floor(Number(floorNo));
+    const fd = floorDef(n);
+    if (!fd) return { ok: false, reason: '没有这一层' };
+    if (n > b.unlocked) return { ok: false, reason: `第 ${fd.unlockNight} 夜解锁${fd.name}` };
+    const from = b.current;
+    b.current = n;
+    track(st, 'floor_switch', { from, to: n });
+    return { ok: true, floor: n, name: fd.name, text: `当前查看：${fd.name}。` };
+  }
+
+  function floorCount(st, floorNo) {
+    const b = ensureBuilding(st);
+    const n = floorNo == null ? b.current : Math.floor(Number(floorNo));
+    return (st.house.humans || []).filter(h => (h.floor || 1) === n).length;
+  }
+
+  function floorImpostorCount(st, floorNo) {
+    const b = ensureBuilding(st);
+    const n = floorNo == null ? b.current : Math.floor(Number(floorNo));
+    return (st.house.impostorList || []).filter(r => !r.killed && (r.floor || 1) === n).length;
+  }
+
+  function floorTurretCount(st, floorNo) {
+    const b = ensureBuilding(st);
+    const n = floorNo == null ? b.current : Math.floor(Number(floorNo));
+    return (st.turrets || []).filter(t => (t.floor || 1) === n).length;
+  }
+
+  function turretCapacity(st) {
+    const b = ensureBuilding(st);
+    return (TURRET.maxCount || 0) * b.unlocked;
+  }
+
+  function overCapacity(st) {
+    ensureBuilding(st);
+    const per = floorBedCapacity(st);
+    const counts = {};
+    (st.house.humans || []).forEach(h => {
+      const f = h.floor || 1;
+      counts[f] = (counts[f] || 0) + 1;
+    });
+    return Object.keys(counts).some(f => counts[f] > per);
+  }
+
+  function buildingSummary(st) {
+    const b = ensureBuilding(st);
+    const per = floorBedCapacity(st);
+    const next = nextFloorDef(st);
+    const floors = floorList().map(fd => ({
+      ...fd,
+      unlocked: fd.floor <= b.unlocked,
+      active: fd.floor === b.current,
+      humans: floorCount(st, fd.floor),
+      capacity: per,
+      impostors: floorImpostorCount(st, fd.floor),
+      turrets: floorTurretCount(st, fd.floor),
+      turretCapacity: TURRET.maxCount || 0
+    }));
+    return {
+      unlocked: b.unlocked,
+      current: b.current,
+      currentName: (floorDef(b.current) || {}).name || '',
+      perFloor: per,
+      capacity: per * b.unlocked,
+      humans: st.house.humans.length,
+      currentHumans: floorCount(st, b.current),
+      currentImpostors: floorImpostorCount(st, b.current),
+      currentTurrets: floorTurretCount(st, b.current),
+      turretCapacity: TURRET.maxCount || 0,
+      turretTotalCapacity: turretCapacity(st),
+      floors,
+      next: next ? {
+        floor: next.floor, name: next.name, cost: next.cost,
+        unlockNight: next.unlockNight, locked: (st.night + 1) < next.unlockNight,
+        canAfford: st.gold >= next.cost
+      } : null
+    };
+  }
+
+  function moveHumanFloor(st, humanId, floorNo) {
+    if (!st) return { ok: false, reason: '没有存档' };
+    if (st.phase !== 'settle') return { ok: false, reason: '天亮后才能迁移住户' };
+    ensureHumans(st);
+    const b = ensureBuilding(st);
+    const n = Math.floor(Number(floorNo));
+    const fd = floorDef(n);
+    if (!fd) return { ok: false, reason: '没有这一层' };
+    if (n > b.unlocked) return { ok: false, reason: `第 ${fd.unlockNight} 夜解锁${fd.name}` };
+    const h = st.house.humans.find(x => x.id === humanId);
+    if (!h) return { ok: false, reason: '找不到这名住户' };
+    const from = h.floor || 1;
+    if (from === n) return { ok: false, reason: `${h.name}已经住在${fd.name}` };
+    const targetCount = st.house.humans.filter(x => x !== h && (x.floor || 1) === n).length;
+    if (targetCount >= floorBedCapacity(st)) return { ok: false, reason: `${fd.name}没有空床位` };
+    let roomId = h.room || 'main';
+    const room = roomDef(roomId);
+    if (!room || !roomUnlocked(st, roomId)) {
+      roomId = autoRoom(st, false, n);
+    } else if (room.capacity != null) {
+      const used = st.house.humans.filter(x => x !== h && (x.floor || 1) === n && x.room === roomId).length;
+      if (used >= room.capacity) roomId = autoRoom(st, false, n);
+    }
+    h.floor = n;
+    h.room = roomId;
+    if (!st.house.impostorList) ensureRooms(st);
+    track(st, 'floor_move', { human: h.name, from, to: n, room: roomId });
+    return {
+      ok: true, human: h, name: fd.name, floor: n, room: roomId,
+      roomName: (roomDef(roomId) || {}).name || '',
+      text: `${h.name} 搬到了${fd.name}。`
     };
   }
 
@@ -205,19 +403,22 @@
     if (st.facilities.combat === undefined) st.facilities.combat = false;
     if (st.facilities.searchlight === undefined) st.facilities.searchlight = false;
     if (!Array.isArray(st.turrets)) st.turrets = [];
-    st.turrets = st.turrets.slice(0, TURRET.maxCount);
+    st.turrets = st.turrets.map(t => t || {});
+    const building = ensureBuilding(st);
+    st.turrets = st.turrets.slice(0, (TURRET.maxCount || 0) * building.unlocked);
     st.turrets.forEach((t, i) => {
       const level = Math.max(1, Math.min(TURRET.levels.length, (t && t.level) || 1));
       const lv = TURRET.levels[level - 1];
       const ammo = Number.isFinite(t && t.ammo) ? t.ammo : lv.ammoMax;
-      if (!t) st.turrets[i] = {};
       const x = st.turrets[i];
       if (!x.id) x.id = 't' + (i + 1);
       x.level = level;
       x.ammo = clamp(ammo, 0, lv.ammoMax);
+      x.floor = clamp(Math.floor(Number(x.floor) || 1), 1, building.unlocked);
     });
     if (typeof st.turretNextId !== 'number') st.turretNextId = st.turrets.length + 1;
     if (st.battle === undefined) st.battle = null;
+    ensureBuilding(st);
     return st.turrets;
   }
 
@@ -229,9 +430,10 @@
     return ensureDefense(st).reduce((n, t) => n + (t.ammo || 0), 0);
   }
 
-  function combatBonus(st) {
+  function combatBonus(st, floorNo) {
     ensureHumans(st);
-    const guards = (st.house.humans || []).filter(h => h.assignment === 'combat');
+    let guards = (st.house.humans || []).filter(h => h.assignment === 'combat');
+    if (floorNo != null) guards = guards.filter(h => (h.floor || 1) === floorNo);
     if (!guards.length) return 0;
     let bonus = TURRET.combatJobBonus || 0;
     if (guards.some(h => h.specialty === 'combat')) bonus += TURRET.combatSpecialtyBonus || 0;
@@ -267,15 +469,16 @@
     return used;
   }
 
-  function resolveDefense(st, impostors) {
-    const turrets = ensureDefense(st);
-    const imps = Math.max(0, impostors == null ? (st.house.impostors || 0) : impostors);
+  function resolveFloorDefense(st, floorNo, imps) {
+    const turrets = ensureDefense(st).filter(t => (t.floor || 1) === floorNo);
+    imps = Math.max(0, imps || 0);
     const enemyHp = imps * TURRET.enemyHp;
-    const bonus = combatBonus(st);
+    const bonus = combatBonus(st, floorNo);
     const light = searchlightActive(st);
     const lightBonus = light ? (TURRET.searchlightDamageBonus || 0) : 0;
     const battle = {
       night: st.night,
+      floor: floorNo,
       impostors: imps,
       enemyHp,
       turrets: turrets.length,
@@ -286,9 +489,6 @@
       damage: 0,
       killed: 0,
       held: false,
-      ammoBefore: turretTotalAmmo(st),
-      ammoAfter: turretTotalAmmo(st),
-      maintenance: 0,
       levels: turrets.map(t => t.level)
     };
     let total = 0;
@@ -304,6 +504,67 @@
     battle.damage = total;
     battle.killed = Math.min(imps, enemyHp > 0 ? Math.floor(total / TURRET.enemyHp) : 0);
     battle.held = imps > 0 && total >= enemyHp;
+    return battle;
+  }
+
+  function resolveDefense(st, impostors, floorNo) {
+    const allTurrets = ensureDefense(st);
+    const ammoBefore = allTurrets.reduce((n, t) => n + (t.ammo || 0), 0);
+    const activeRecords = (st.house && st.house.impostorList || []).filter(r => !r.killed);
+    let floorBattles = [];
+
+    if (floorNo != null) {
+      const f = clamp(Math.floor(Number(floorNo) || 1), 1, ensureBuilding(st).unlocked);
+      let imps = impostors == null ? activeRecords.filter(r => (r.floor || 1) === f).length : impostors;
+      if (imps === 0 && impostors == null) imps = (st.house.impostors || 0);
+      const one = resolveFloorDefense(st, f, imps);
+      floorBattles = [one];
+    } else {
+      const totalImps = Math.max(0, impostors == null ? (st.house.impostors || 0) : impostors);
+      const groups = {};
+      if (activeRecords.length) {
+        activeRecords.forEach(r => {
+          const f = r.floor || 1;
+          groups[f] = (groups[f] || 0) + 1;
+        });
+        const leftover = Math.max(0, totalImps - activeRecords.length);
+        if (leftover) groups[1] = (groups[1] || 0) + leftover;
+        floorBattles = Object.keys(groups).map(Number).sort((a, b) => a - b)
+          .filter(f => groups[f] > 0)
+          .map(f => resolveFloorDefense(st, f, groups[f]));
+      } else if (totalImps > 0) {
+        floorBattles = [resolveFloorDefense(st, 1, totalImps)];
+      } else {
+        const f = ensureBuilding(st).current;
+        const turrets = allTurrets.filter(t => (t.floor || 1) === f);
+        floorBattles = [{
+          night: st.night, floor: f, impostors: 0, enemyHp: 0, turrets: turrets.length,
+          bonus: combatBonus(st, f), searchlight: searchlightActive(st),
+          lightBonus: searchlightActive(st) ? (TURRET.searchlightDamageBonus || 0) : 0,
+          shots: 0, damage: 0, killed: 0, held: false, levels: turrets.map(t => t.level)
+        }];
+      }
+    }
+
+    const totalImps = Math.max(0, impostors == null ? (st.house.impostors || 0) : impostors);
+    const battle = {
+      night: st.night,
+      impostors: totalImps,
+      enemyHp: floorBattles.reduce((n, b) => n + b.enemyHp, 0),
+      turrets: floorBattles.reduce((n, b) => n + b.turrets, 0),
+      bonus: floorBattles.reduce((n, b) => n + b.bonus, 0),
+      searchlight: searchlightActive(st),
+      lightBonus: floorBattles.length ? floorBattles[0].lightBonus : 0,
+      shots: floorBattles.reduce((n, b) => n + b.shots, 0),
+      damage: floorBattles.reduce((n, b) => n + b.damage, 0),
+      killed: floorBattles.reduce((n, b) => n + b.killed, 0),
+      held: floorBattles.length > 0 && floorBattles.every(b => b.held),
+      ammoBefore,
+      ammoAfter: 0,
+      maintenance: 0,
+      levels: floorBattles.reduce((arr, b) => arr.concat(b.levels), []),
+      floors: floorBattles
+    };
     battle.ammoAfter = turretTotalAmmo(st);
     st.battle = battle;
     return battle;
@@ -349,7 +610,8 @@
       house: {
         humans: [{
           id: 'h1', name: '室友·小周', tag: '本屋住户', loyalty: 100,
-          assignment: 'idle', level: 1, profession: '住户', trait: '熟悉屋况', specialty: ''
+          assignment: 'idle', level: 1, profession: '住户', trait: '熟悉屋况', specialty: '',
+          room: 'main', floor: 1
         }],
         impostors: 0, killed: 0, impostorList: [], incidents: [], toxin: null
       },
@@ -358,7 +620,8 @@
       canonRejected: [],
       canonDead: [],
       door: { level: 1, hp: 10, max: 10 },
-      beds: { level: 1, capacity: 4 },
+      building: { unlocked: 1, current: 1 },
+      beds: { level: 1, capacity: 4, perFloor: 4 },
       facilities: { kitchen: false, workshop: false, lighting: false, radio: false, clinic: false, combat: false, searchlight: false },
       turrets: [],
       turretNextId: 1,
@@ -828,7 +1091,8 @@
         const recordId = 'i' + (st.nextImpostorId || list.length + 1);
         st.nextImpostorId = (st.nextImpostorId || list.length + 1) + 1;
         ensureRooms(st);
-        const room = autoRoom(st, true);
+        const floor = currentFloor(st);
+        const room = autoRoom(st, true, floor);
         list.push({
           id: recordId,
           name: v.name,
@@ -839,6 +1103,7 @@
           seen: (v.seen || []).slice(),
           traits: (v.features || []).filter(id => F[id] && F[id].weight > 0).map(id => F[id].name),
           room,
+          floor,
           killed: false
         });
         st.house.impostors += 1;
@@ -851,13 +1116,14 @@
         const entrants = (v.pair && Array.isArray(v.pair.members) && v.pair.members.length)
           ? v.pair.members
           : [v];
+        const floor = currentFloor(st);
         entrants.forEach(p => {
           ensureRooms(st);
-          const room = autoRoom(st, false);
+          const room = autoRoom(st, false, floor);
           st.house.humans.push(normalizeHuman(st, {
             name: p.name, tag: p.tag || v.tag.name, loyalty: 100,
             canon: v.canon || null, role: p.role || v.role || '', bio: p.bio || v.bio || '', quote: p.quote || v.quote || '',
-            job: v.job || '', survivorType: v.survivorType || '', threat: !!p.threat, room
+            job: v.job || '', survivorType: v.survivorType || '', threat: !!p.threat, room, floor
           }));
         });
         st.nightSheltered += entrants.length;
@@ -865,7 +1131,7 @@
         st.stats.correct += 1;
         const shelterGold = D.ECONOMY.rewards.shelterHuman * entrants.length;
         st.gold += shelterGold;
-        const over = st.house.humans.length > st.beds.capacity;
+        const over = overCapacity(st);
         st.reputation = clamp(st.reputation + (over ? 1 : D.ECONOMY.rep.shelterHuman), 0, 100);
         const openBase = v.openText || D.TEXT.openHuman;
         res.text = over ? openBase + (entrants.length > 1 ? '\n床位不够了，他们只能挤在地上。' : '\n床位不够了，他只能睡在地上。') : openBase;
@@ -1388,25 +1654,29 @@
     ensureRooms(st);
     const imp = impRecord || (st.house.impostorList || []).find(r => !r.killed) || null;
     const room = imp && imp.room ? imp.room : 'common';
-    /* 同房间优先：伪人就在屋里，房间保护只挡其他房间的隔间伪人 */
-    const sameRoom = st.house.humans.filter(h => h.room === room);
+    const floor = imp && imp.floor ? imp.floor : 1;
+    const onFloor = st.house.humans.filter(h => (h.floor || 1) === floor);
+    /* 同楼层同房间优先：伪人就在屋里，房间保护只挡同层其他房间的隔间伪人 */
+    const sameRoom = onFloor.filter(h => h.room === room);
     if (sameRoom.length) return {
       victim: pick(st, sameRoom),
       sameRoom: true,
       room,
+      floor,
       impostor: imp
     };
-    const vulnerable = st.house.humans.filter(h => !roomProtected(st, h.room));
+    const vulnerable = onFloor.filter(h => !roomProtected(st, h.room));
     if (vulnerable.length) {
       const victim = pick(st, vulnerable);
       return {
         victim,
         sameRoom: false,
         room: victim.room,
+        floor,
         impostor: imp
       };
     }
-    return { victim: null, sameRoom: false, room, impostor: imp };
+    return { victim: null, sameRoom: false, room, floor, impostor: imp };
   }
 
   function applyNightToxin(st, imps) {
@@ -1602,11 +1872,20 @@
       if (st.door.hp <= 0) {
         const battle = resolveDefense(st);
         battle.maintenance = maintenance;
+        const floorLines = (battle.floors || []).length > 1
+          ? battle.floors.map(b => {
+            const fd = floorDef(b.floor);
+            return `${fd ? fd.name : b.floor + '层'}：` +
+              (b.turrets > 0 ? `弹药 −${b.shots}、削去 ${b.damage} 点${b.killed ? `、击退 ${b.killed} 个` : ''}` : '没有炮塔拦截') +
+              (b.searchlight ? `（探照灯 +${b.lightBonus}/发）` : '');
+          }).join('；')
+          : '';
         if (battle.held) {
           ev.push({
             type: 'battle',
             text: `炮塔开火了。弹药 −${battle.shots}，削去 ${battle.damage} 点攻势，击退 ${battle.killed} 个伪人。` +
               (battle.searchlight ? `探照灯增伤 +${battle.lightBonus}/发。` : '') +
+              (floorLines ? `各层战况：${floorLines}。` : '') +
               `门已经碎了，但屋里还活着。`
           });
           clearHouseImpostors(st);
@@ -1616,7 +1895,7 @@
               ? `炮塔开火了。弹药 −${battle.shots}，只削去 ${battle.damage} 点攻势。${battle.killed} 个伪人倒下，剩下的撞开了门。`
               : '炮塔没有可用的弹药，没能拦住它们。')
             : '没有炮塔能拦住它们。';
-          ev.push({ type: 'battle', text: tail + (battle.searchlight ? `探照灯增伤 +${battle.lightBonus}/发。` : '') });
+          ev.push({ type: 'battle', text: tail + (battle.searchlight ? `探照灯增伤 +${battle.lightBonus}/发。` : '') + (floorLines ? `各层战况：${floorLines}。` : '') });
           st.over = {
             type: 'breach',
             text: (battle.turrets > 0
@@ -1673,7 +1952,11 @@
     ensureHumans(st);
     const c = (st.recruits || []).find(x => x.id === candidateId);
     if (!c || c.recruited) return { ok: false, reason: '这个人已经离开了' };
-    if (st.house.humans.length >= st.beds.capacity) return { ok: false, reason: '没有空床位' };
+    const floor = currentFloor(st);
+    const fd = floorDef(floor);
+    if (floorCount(st, floor) >= floorBedCapacity(st)) {
+      return { ok: false, reason: `${fd ? fd.name : '本层'}没有空床位` };
+    }
     if (st.gold < c.cost) return { ok: false, reason: '金币不够' };
     st.gold -= c.cost;
     c.recruited = true;
@@ -1681,7 +1964,7 @@
     const human = normalizeHuman(st, {
       name: c.name, tag: '投奔者', loyalty: c.loyalty, profession: c.profession,
       specialty: c.specialty, level: c.level, trait: c.trait, assignment: 'idle',
-      survivorType: c.profession, room: autoRoom(st, false)
+      survivorType: c.profession, room: autoRoom(st, false, floor), floor
     });
     st.house.humans.push(human);
     st.stats.recruits = (st.stats.recruits || 0) + 1;
@@ -1837,6 +2120,7 @@
   /* ------------------------------------------------------------- 商店 */
   function buy(st, itemId) {
     ensureDefense(st);
+    const building = ensureBuilding(st);
     const nextDoor = D.DOORS.find(d => d.level === st.door.level + 1);
     const nextBed = D.BEDS.find(b => b.level === st.beds.level + 1);
     if (itemId === 'door') {
@@ -1850,12 +2134,24 @@
       track(st, 'upgrade', { id: 'door', level: nextDoor.level });
       return { ok: true, name: nextDoor.name };
     }
+    if (itemId === 'floor' || itemId === 'building') {
+      const nextFloor = nextFloorDef(st);
+      if (!nextFloor) return { ok: false, reason: '已经是最高楼层' };
+      if (st.night + 1 < nextFloor.unlockNight) return { ok: false, reason: `第 ${nextFloor.unlockNight} 夜解锁${nextFloor.name}` };
+      if (st.gold < nextFloor.cost) return { ok: false, reason: '金币不够' };
+      st.gold -= nextFloor.cost;
+      st.building.unlocked = nextFloor.floor;
+      st.building.current = nextFloor.floor;
+      ensureBuilding(st);
+      track(st, 'upgrade', { id: 'floor', level: nextFloor.floor });
+      return { ok: true, name: nextFloor.name, floor: nextFloor.floor, unlockNight: nextFloor.unlockNight };
+    }
     if (itemId === 'beds') {
       if (!nextBed) return { ok: false, reason: '已经是最高级' };
       if (st.gold < nextBed.cost) return { ok: false, reason: '金币不够' };
       st.gold -= nextBed.cost;
       st.beds.level = nextBed.level;
-      st.beds.capacity = nextBed.capacity;
+      ensureBuilding(st);
       track(st, 'upgrade', { id: 'beds', level: nextBed.level });
       return { ok: true, name: nextBed.name };
     }
@@ -1877,13 +2173,15 @@
     if (itemId === 'turret') {
       if (!st.facilities.combat) return { ok: false, reason: '需要先建造战斗区域' };
       if (st.night + 1 < TURRET.unlockNight) return { ok: false, reason: `第 ${TURRET.unlockNight} 夜解锁` };
-      if (st.turrets.length >= TURRET.maxCount) return { ok: false, reason: '炮塔位已满' };
+      if (st.turrets.length >= (TURRET.maxCount || 0) * building.unlocked) return { ok: false, reason: '炮塔位已满' };
+      const floor = currentFloor(st);
+      if (floorTurretCount(st, floor) >= TURRET.maxCount) return { ok: false, reason: '本层炮塔位已满' };
       if (st.gold < TURRET.buildCost) return { ok: false, reason: '金币不够' };
       st.gold -= TURRET.buildCost;
       const lv = TURRET.levels[0];
       const id = 't' + (st.turretNextId || 1);
       st.turretNextId = (st.turretNextId || 1) + 1;
-      st.turrets.push({ id, level: lv.level, ammo: lv.ammoMax });
+      st.turrets.push({ id, level: lv.level, ammo: lv.ammoMax, floor });
       track(st, 'upgrade', { id: 'turret', level: lv.level });
       return { ok: true, name: lv.name };
     }
@@ -1969,6 +2267,9 @@
     ensureImpostors, entityInspect, entityAsk, entityObserve, completeNight,
     ensureRooms, roomDef, roomUnlocked, protectionActive, roomProtected,
     roomCount, autoRoom, assignRoom, roomSummary, toxinChance, pickKillVictim, toxinKillChance,
+    ensureBuilding, currentFloor, floorDef, floorUnlocked, nextFloorDef, switchFloor,
+    floorCount, floorImpostorCount, floorTurretCount, turretCapacity, overCapacity,
+    buildingSummary, moveHumanFloor, floorBedCapacity,
     turretLevel, turretTotalAmmo, combatBonus, resolveDefense,
     searchlightActive, turretUpgradeInfo,
     beginPaleMan, paleManTick, paleManElapse, paleManPause, paleManResume,
