@@ -634,6 +634,13 @@
     el('entity-intro').textContent = ent.intro || '';
     const stats = el('entity-stats');
     if (stats) stats.textContent = `问话 ${ent.askedCount || 0} 次 · 观察 ${ent.observedCount || 0} 次 · 投票处决 ${ent.voteCount || 0} 次 · 误杀 ${ent.mistakes || 0}/${ent.maxMistakes || 1}`;
+    const focus = ent.suspects.find(s => s.id === ent.focusId)
+      || ent.suspects.find(s => !s.resolved)
+      || ent.suspects[0];
+    const portrait = el('entity-portrait');
+    if (portrait && focus) {
+      portrait.innerHTML = `${Art.entityPortrait(focus)}<div class="entity-portrait-name">${esc(focus.name)} · ${esc(focus.tag)}</div>`;
+    }
     el('entity-suspects').innerHTML = ent.suspects.map(s => {
       const cls = s.resolved ? ' checked ' + (s.outcome || '') : '';
       const asked = s.asked || 0;

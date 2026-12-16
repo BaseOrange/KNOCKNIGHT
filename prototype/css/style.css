@@ -1734,6 +1734,70 @@ kbd {
 .entity-line { display: flex; gap: 10px; font-size: 14px; line-height: 1.5; color: var(--paper); }
 .entity-line b { color: var(--lamp); font-weight: 500; white-space: nowrap; }
 .entity-line span { color: var(--dim); }
+.entity-stage {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  max-width: 1100px;
+}
+.entity-stage .entity-dialogue { max-width: none; max-height: 210px; }
+.entity-portrait-wrap { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.entity-portrait {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #07080a;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .35);
+}
+.entity-svg { width: 100%; height: auto; display: block; }
+.entity-portrait-name {
+  font-size: 13px;
+  letter-spacing: .06em;
+  color: var(--dim);
+  text-align: center;
+}
+.entity-portrait .entity-figure {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.entity-portrait .entity-head {
+  transform-box: fill-box;
+  transform-origin: 50% 80%;
+}
+.entity-portrait-calm .entity-figure { animation: entityBreath 4.2s ease-in-out infinite; }
+.entity-portrait-calm .entity-eyes { animation: entityBlink 5.4s infinite; }
+.entity-portrait-uncanny .entity-figure {
+  animation: entityRise .65s cubic-bezier(.2, .8, .2, 1) both,
+             entityBreath 2.2s ease-in-out .7s infinite;
+}
+.entity-portrait-uncanny .entity-head { animation: entityHeadTilt 3.1s ease-in-out .8s infinite; }
+.entity-portrait-uncanny { border-color: rgba(185, 215, 199, .28); }
+.entity-portrait-black .entity-figure { transform: translateY(13px) rotate(5deg); opacity: .92; }
+.entity-portrait-black { border-color: rgba(185, 215, 199, .4); }
+.entity-portrait-red .entity-figure { transform: translateY(8px) rotate(-4deg); }
+.entity-portrait-red { border-color: var(--blood); }
+@keyframes entityBreath {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  50% { transform: translateY(-1px) scaleY(1.012); }
+}
+@keyframes entityBlink {
+  0%, 92%, 100% { opacity: 1; }
+  95% { opacity: .15; }
+}
+@keyframes entityRise {
+  from { transform: translateY(22px) rotate(-6deg); opacity: .35; }
+  to { transform: translateY(0) rotate(0); opacity: 1; }
+}
+@keyframes entityHeadTilt {
+  0%, 78%, 100% { transform: rotate(0); }
+  86% { transform: rotate(8deg); }
+  92% { transform: rotate(-3deg); }
+}
+@media (max-width: 1100px) {
+  .entity-stage { grid-template-columns: 1fr; }
+  .entity-stage .entity-dialogue { max-height: 140px; }
+}
 .entity-suspect {
   text-align: left;
   padding: 16px 18px;

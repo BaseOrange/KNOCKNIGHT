@@ -75,8 +75,11 @@ function check(name, cond, extra) {
   const impIds = ids.filter(x => x.kind === 'impostor').map(x => x.id);
   const humanId = ids.find(x => x.kind === 'human').id;
   const impName0 = ids.find(x => x.id === impIds[0]).name;
+  const humanName = ids.find(x => x.id === humanId).name;
   check('每个嫌疑人都有问话和观察按钮', await js(`document.querySelectorAll('[data-entity-ask]').length`) === 3 && await js(`document.querySelectorAll('[data-entity-observe]').length`) === 3);
   check('空提审记录提示可见', (await txt('#entity-dialogue')).includes('先问话或观察'));
+  const initialPortrait = await js(`(()=>{const p=document.querySelector('#entity-portrait .entity-portrait');return p?p.className:''})()`);
+  check('清查初始显示平静呼吸立绘', initialPortrait.includes('entity-portrait-calm'), initialPortrait);
 
   await js(`document.querySelector('[data-entity-ask="${impIds[0]}"]').click()`);
   await sleep(250);
@@ -87,18 +90,29 @@ function check(name, cond, extra) {
   await sleep(250);
   check('第二次问话显示回避回答', (await txt('#entity-dialogue')).includes('问得太多'));
   check('问满两次后问话按钮禁用', await js(`document.querySelector('[data-entity-ask="${impIds[0]}"]').disabled`) === true);
+  const portrait1 = await js(`(()=>{const p=document.querySelector('#entity-portrait .entity-portrait');return p?p.className:''})()`);
+  const pname1 = await txt('#entity-portrait .entity-portrait-name');
+  check('问话后立绘切换为异样立绘并跟随焦点', portrait1.includes('entity-portrait-uncanny') && pname1.includes(impName0), portrait1 + ' | ' + pname1);
+  await send('Page.captureScreenshot', { format: 'png' }).then(r => {
+    if (r.result && r.result.data) fs.writeFileSync(OUT + '/m3-entity-portrait.png', Buffer.from(r.result.data, 'base64'));
+  });
 
   await js(`document.querySelector('[data-entity-observe="${humanId}"]').click()`);
   await sleep(250);
   check('观察真人显示活人特征', (await txt('#entity-dialogue')).includes('胸口起伏均匀'));
   check('观察后按钮变为已观察并禁用', await js(`(()=>{const b=document.querySelector('[data-entity-observe="${humanId}"]');return b.disabled && b.textContent.includes('已观察')})()`) === true);
   check('观察统计变为 1 次', (await txt('#entity-stats')).includes('观察 1 次'));
+  const portrait2 = await js(`(()=>{const p=document.querySelector('#entity-portrait .entity-portrait');return p?p.className:''})()`);
+  const pname2 = await txt('#entity-portrait .entity-portrait-name');
+  check('观察真人后立绘保持平静并跟随焦点', portrait2.includes('entity-portrait-calm') && pname2.includes(humanName), portrait2 + ' | ' + pname2);
 
   await js(`document.querySelector('[data-entity-id="${impIds[0]}"]').click()`);
   await sleep(300);
   check('投票处决伪人显示黑血', (await txt('#entity-result-text')).includes('黑色的血'));
   check('投票统计变为 1 次', (await txt('#entity-stats')).includes('投票处决 1 次'));
   check('处决后该嫌疑人问话按钮禁用', await js(`document.querySelector('[data-entity-ask="${impIds[0]}"]').disabled`) === true);
+  const portrait3 = await js(`(()=>{const p=document.querySelector('#entity-portrait .entity-portrait');return p?p.className:''})()`);
+  check('黑血处决后立绘切换为黑血状态', portrait3.includes('entity-portrait-black'), portrait3);
   await send('Page.captureScreenshot', { format: 'png' }).then(r => {
     if (r.result && r.result.data) fs.writeFileSync(OUT + '/m3-entity-interrogate.png', Buffer.from(r.result.data, 'base64'));
   });

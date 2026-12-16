@@ -64,6 +64,7 @@ function makeEntity(st) {
   const h1 = KN.entityAsk(st, human.id);
   assert(h1.ok && h1.kind === 'human' && /没睡|走廊/.test(h1.text), '真人回答带着紧张与呼吸感');
   assert(ent.askedCount === 3 && imp.asked === 2 && human.asked === 1, '问话计数累计正确');
+  assert(ent.focusId === human.id, '最近问话的嫌疑人成为立绘焦点');
   assert(ent.transcript.length === 3 && ent.transcript.every(t => t.type === 'ask'), '问话写入提审记录');
   assert(!imp.resolved && !human.resolved && st.phase === 'entity', '问话不会直接处决嫌疑人');
 }
@@ -83,6 +84,7 @@ function makeEntity(st) {
   const oh = KN.entityObserve(st, human.id);
   assert(oh.ok && oh.kind === 'human' && /胸口|温热|人的节奏/.test(oh.text), '观察真人得到活人特征');
   assert(ent.observedCount === 2 && imp.observed && human.observed, '观察计数与标记正确');
+  assert(ent.focusId === human.id, '最近观察的嫌疑人成为立绘焦点');
   assert(ent.transcript.filter(t => t.type === 'observe').length === 2, '观察写入提审记录');
 }
 

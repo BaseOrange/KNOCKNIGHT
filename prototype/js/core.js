@@ -1135,7 +1135,7 @@
       title: ENTITY.title || '凌晨三点', intro: ENTITY.intro || '',
       suspects, mistakes: 0, maxMistakes: ENTITY.maxMistakes || 1,
       killed: 0, askedCount: 0, observedCount: 0, voteCount: 0,
-      transcript: [], events: [], resultText: '', result: null
+      focusId: null, transcript: [], events: [], resultText: '', result: null
     };
   }
 
@@ -1170,6 +1170,7 @@
       reply = lines[Math.min(n, lines.length - 1)];
     }
     s.asked = n + 1;
+    ent.focusId = s.id;
     ent.askedCount = (ent.askedCount || 0) + 1;
     pushEntityTranscript(ent, { type: 'ask', suspectId: s.id, name: s.name, kind: s.kind, text: reply });
     track(st, 'entity_ask', { suspect: s.name, question: n + 1 });
@@ -1184,6 +1185,7 @@
     if (s.resolved) return { ok: false, reason: '这个人已经不会再动了' };
     if (s.observed) return { ok: false, reason: '刚才已经看过了。' };
     s.observed = true;
+    ent.focusId = s.id;
     ent.observedCount = (ent.observedCount || 0) + 1;
     let text;
     if (s.kind === 'impostor') {
@@ -1272,6 +1274,7 @@
     const s = ent.suspects.find(x => x.id === suspectId);
     if (!s) return { ok: false, reason: '找不到这个人' };
     if (s.resolved) return { ok: false, reason: '这个人已经查过了' };
+    ent.focusId = s.id;
     ent.voteCount = (ent.voteCount || 0) + 1;
     if (!Array.isArray(ent.votes)) ent.votes = [];
     ent.votes.push({

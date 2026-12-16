@@ -872,5 +872,90 @@
 </svg>`;
   }
 
-  return { figure, closeup, fallbackCloseup, npcPortrait, C };
+  /* ------------------------------------------------------------ M3 动态实体立绘
+   * 凌晨三点清查里的嫌疑人：坐起 / 呼吸 / 歪头 / 黑血 / 红血。
+   * 只渲染已经暴露出来的线索，不提前画出未观察到的真值细节。
+   */
+  function entityPortrait(s) {
+    const clueText = ((s && s.clues) || []).join(' ') + ' ' + ((s && s.hint) || '');
+    const shown = !!(s && (s.observed || (s.asked || 0) > 0));
+    const black = !!s && s.outcome === 'black';
+    const red = !!s && s.outcome === 'red';
+    const uncanny = !!s && s.kind === 'impostor' && (shown || black);
+    const pinpoint = shown && /针尖|瞳孔/.test(clueText);
+    const teeth = shown && /牙/.test(clueText);
+    const g = nid('ent');
+    const skin = uncanny ? '#d8d9cd' : '#d9b79e';
+    const skinSh = uncanny ? '#a9ada3' : '#b88a72';
+    const shirt = uncanny ? '#252b2d' : '#3a3e45';
+    const cls = black ? 'black' : red ? 'red' : uncanny ? 'uncanny' : 'calm';
+
+    const eyes = pinpoint
+      ? `<circle cx="163" cy="86" r="2.1" fill="#050505"/>
+         <circle cx="192" cy="86" r="2.1" fill="#050505"/>
+         <circle cx="163" cy="86" r="5.6" fill="none" stroke="#efeee4" stroke-width="2"/>
+         <circle cx="192" cy="86" r="5.6" fill="none" stroke="#efeee4" stroke-width="2"/>`
+      : `<ellipse cx="163" cy="86" rx="5" ry="2.6" fill="#f1eee2"/>
+         <ellipse cx="192" cy="86" rx="5" ry="2.6" fill="#f1eee2"/>
+         <circle cx="163" cy="86" r="2" fill="#171717"/>
+         <circle cx="192" cy="86" r="2" fill="#171717"/>`;
+
+    const mouth = teeth
+      ? `<rect x="160" y="104" width="34" height="8" rx="2.5" fill="#0b0b0b"/>
+         <g fill="#f8f7ee">
+           <rect x="162" y="105" width="5" height="5.5" rx="1"/>
+           <rect x="168" y="105" width="5" height="5.5" rx="1"/>
+           <rect x="174" y="105" width="5" height="5.5" rx="1"/>
+           <rect x="180" y="105" width="5" height="5.5" rx="1"/>
+           <rect x="186" y="105" width="5" height="5.5" rx="1"/>
+         </g>`
+      : `<path d="M166 108 Q177 114 188 107" stroke="#5a2c2c" stroke-width="2.2" fill="none" stroke-linecap="round"/>`;
+
+    const blood = black
+      ? `<ellipse cx="180" cy="207" rx="92" ry="16" fill="#050505" opacity=".9"/>
+         <path d="M150 118 Q145 150 152 178" stroke="#0a0a0a" stroke-width="5" fill="none" opacity=".85"/>
+         <path d="M174 208 Q216 202 252 214" stroke="#3b3b3b" stroke-width="2" fill="none" opacity=".45"/>`
+      : red
+        ? `<ellipse cx="180" cy="207" rx="86" ry="15" fill="#7e1d18" opacity=".9"/>
+           <path d="M146 112 Q142 148 150 176" stroke="#9a2a22" stroke-width="5" fill="none" opacity=".85"/>`
+        : '';
+
+    return `
+<div class="entity-portrait entity-portrait-${cls}" data-entity-outcome="${cls}">
+  <svg class="entity-svg" viewBox="0 0 360 230" role="img" aria-label="凌晨三点的嫌疑人">
+    <defs>
+      <radialGradient id="${g}bg" cx="50%" cy="42%" r="75%">
+        <stop offset="0" stop-color="#2b2320"/>
+        <stop offset=".62" stop-color="#121316"/>
+        <stop offset="1" stop-color="#060708"/>
+      </radialGradient>
+      <linearGradient id="${g}bl" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#2a2d31"/>
+        <stop offset="1" stop-color="#111316"/>
+      </linearGradient>
+    </defs>
+    <rect width="360" height="230" fill="url(#${g}bg)"/>
+    <rect x="24" y="14" width="312" height="20" rx="3" fill="#1b1d21"/>
+    <path d="M52 56 L308 56 L326 100 L34 100 Z" fill="url(#${g}bl)"/>
+    <ellipse cx="180" cy="78" rx="78" ry="24" fill="#c9c2b5" opacity=".82"/>
+    ${blood}
+    <g class="entity-figure">
+      <path d="M116 200 Q114 144 148 122 L212 122 Q246 144 244 200 Z" fill="${shirt}"/>
+      <path d="M154 126 L154 104 L206 104 L206 126 Q180 142 154 126 Z" fill="${skinSh}"/>
+      <g class="entity-head">
+        <ellipse cx="180" cy="86" rx="33" ry="39" fill="${skin}"/>
+        <path d="M146 82 Q148 42 180 42 Q212 42 214 82 Q198 60 180 62 Q162 60 146 82 Z" fill="#161313"/>
+        <g class="entity-eyes">${eyes}</g>
+        ${mouth}
+      </g>
+      <path d="M132 148 Q114 172 122 202" stroke="${skin}" stroke-width="13" fill="none" stroke-linecap="round"/>
+      <path d="M228 148 Q246 172 238 202" stroke="${skin}" stroke-width="13" fill="none" stroke-linecap="round"/>
+    </g>
+    <path d="M38 198 Q180 172 322 198 L322 230 L38 230 Z" fill="#17191d" opacity=".96"/>
+    <path d="M60 204 Q180 186 300 204" stroke="#30343a" stroke-width="2" fill="none" opacity=".7"/>
+  </svg>
+</div>`;
+  }
+
+  return { figure, closeup, fallbackCloseup, npcPortrait, entityPortrait, C };
 });
