@@ -699,6 +699,44 @@
     failureText: '你拽起了一个人。鲜红的血溅在手背上。真正的伪人从你背后站了起来。'
   };
 
+  /* M3 第二切片：房间保护与毒素
+   * 原著第 100 章：门升到五级后可选 2 个重要房间，每个重要房间最多 5 人；
+   * 连同房主所在宿舍最多 15 人可避免隔间伪人夜间袭击，普通隔间不受保护。
+   * 伪人行动前释放毒素，吸入者陷入深睡，常在醒来后才发现尸体。
+   * 容量口径、概率与数值为平衡改编。 */
+  const ROOMS = [
+    {
+      id: 'main', name: '主宿舍', capacity: 5, protected: true, fixed: true,
+      desc: '林川所在宿舍，始终受保护；最多 5 人。'
+    },
+    {
+      id: 'r1', name: '重要房间 A', capacity: 5, protected: true, important: true, unlockDoorLevel: 5,
+      desc: '门耐久升到五级后可启用，最多保护 5 人。'
+    },
+    {
+      id: 'r2', name: '重要房间 B', capacity: 5, protected: true, important: true, unlockDoorLevel: 5,
+      desc: '门耐久升到五级后可启用，最多保护 5 人。'
+    },
+    {
+      id: 'common', name: '普通隔间', capacity: null, protected: false,
+      desc: '不受保护；隔间里的伪人夜间更容易袭击这里。'
+    }
+  ];
+  const ROOM_RULES = {
+    maxImportant: 2,
+    protectCapacity: 5,
+    unlockDoorLevel: 5,
+    note: '房间容量按原著第 100 章“主宿舍 + 2 个重要房间 × 5 人”口径；具体概率为平衡改编。'
+  };
+  const TOXIN = {
+    baseChance: 0.45,
+    lightingReduction: 0.15,
+    clinicReduction: 0.10,
+    minChance: 0.10,
+    unprotectedKillBonus: 0.15,
+    note: '伪人夜间行动前释放毒素，使普通隔间住客深睡；释放概率与夜杀加成为平衡改编。'
+  };
+
   /* ------------------------------------------------------------------ 文案 */
   const TEXT = {
     rule1: '白天不能出门。',
@@ -719,7 +757,7 @@
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
-    KILL_BOARD, PALE_MAN, ENTITY,
+    KILL_BOARD, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, JOBS, RECRUIT_POOL, RECRUIT_RULES, ECONOMY, TURRETS, TEXT
   };

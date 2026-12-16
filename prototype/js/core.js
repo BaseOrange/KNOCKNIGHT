@@ -29,6 +29,17 @@
     successText: '屋里重新安静下来。',
     failureText: '你认错了人。真正的伪人从你背后站了起来。'
   };
+  const ROOMS = D.ROOMS || [
+    { id: 'main', name: '主宿舍', capacity: 5, protected: true, fixed: true, desc: '' },
+    { id: 'r1', name: '重要房间 A', capacity: 5, protected: true, important: true, unlockDoorLevel: 5, desc: '' },
+    { id: 'r2', name: '重要房间 B', capacity: 5, protected: true, important: true, unlockDoorLevel: 5, desc: '' },
+    { id: 'common', name: '普通隔间', capacity: null, protected: false, desc: '' }
+  ];
+  const ROOM_RULES = D.ROOM_RULES || { maxImportant: 2, protectCapacity: 5, unlockDoorLevel: 5 };
+  const TOXIN = D.TOXIN || {
+    baseChance: 0.45, lightingReduction: 0.15, clinicReduction: 0.10,
+    minChance: 0.10, unprotectedKillBonus: 0.15
+  };
 
   /* ------------------------------------------------------------------ 随机 */
   function rnd(st) {
@@ -55,6 +66,7 @@
     if (h.profession == null) h.profession = h.survivorType || (h.canon ? '原著同伴' : '住户');
     if (h.trait == null) h.trait = h.canon ? '原著同伴' : '普通人';
     if (h.specialty === undefined) h.specialty = h.job === 'doctor' ? 'clinic' : '';
+    if (!h.room) h.room = 'main';
     return h;
   }
 
@@ -64,6 +76,7 @@
     if (!st.house) st.house = { humans: [], impostors: 0, killed: 0 };
     if (!Array.isArray(st.house.humans)) st.house.humans = [];
     ensureImpostors(st);
+    ensureRooms(st);
     if (!Array.isArray(st.recruits)) st.recruits = makeRecruitOffer(st);
     st.house.humans.forEach(h => normalizeHuman(st, h));
     ensureDefense(st);
@@ -79,6 +92,92 @@
     if (st.house.impostorList.length > st.house.impostors) st.house.impostors = st.house.impostorList.length;
     if (typeof st.nextImpostorId !== 'number') st.nextImpostorId = st.house.impostorList.length + 1;
     return st.house.impostorList;
+  }
+
+  /* M3 第二切片：房间与毒素 */
+  function roomDef(id) {
+    return ROOMS.find(r => r.id === id) || null;
+  }
+
+  function roomUnlocked(st, roomId) {
+    const room = roomDef(roomId);
+    if (!room) return false;
+    if (!room.unlockDoorLevel) return true;
+    return (st.door && st.door.level || 1) >= room.unlockDoorLevel;
+  }
+
+  function protectionActive(st) {
+    return (st.door && st.door.level || 1) >= (ROOM_RULES.unlockDoorLevel || 5);
+  }
+
+  function roomProtected(st, roomId) {
+    if (!protectionActive(st)) return false;
+    const room = roomDef(roomId);
+    return !!(room && room.protected);
+  }
+
+  function ensureRooms(st) {
+    if (!st.house) st.house = { humans: [], impostors: 0, killed: 0 };
+    if (!Array.isArray(st.house.humans)) st.house.humans = [];
+    ensureImpostors(st);
+    st.house.humans.forEach(h => {
+      if (!h.room || !roomDef(h.room)) h.room = 'main';
+    });
+    st.house.impostorList.forEach(r => {
+      if (!r.room || !roomDef(r.room)) r.room = 'common';
+    });
+    if (st.house.toxin === undefined) st.house.toxin = null;
+    return st.house;
+  }
+
+  function roomCount(st, roomId, includeImpostors) {
+    if (!st.house) return 0;
+    let n = (st.house.humans || []).filter(h => (h.room || 'main') === roomId).length;
+    if (includeImpostors) {
+      n += (st.house.impostorList || []).filter(r => !r.killed && r.room === roomId).length;
+    }
+    return n;
+  }
+
+  function autoRoom(st, includeImpostors) {
+    for (const id of ['main', 'r1', 'r2']) {
+      if (!roomUnlocked(st, id)) continue;
+      const room = roomDef(id);
+      const cap = room && room.capacity != null ? room.capacity : ROOM_RULES.protectCapacity;
+      if (roomCount(st, id, !!includeImpostors) < cap) return id;
+    }
+    return 'common';
+  }
+
+  function assignRoom(st, humanId, roomId) {
+    if (st.phase !== 'settle') return { ok: false, reason: '天亮后才能安排房间' };
+    ensureHumans(st);
+    const h = st.house.humans.find(x => x.id === humanId);
+    if (!h) return { ok: false, reason: '找不到这名住户' };
+    const room = roomDef(roomId);
+    if (!room) return { ok: false, reason: '没有这个房间' };
+    if (!roomUnlocked(st, roomId)) return { ok: false, reason: `门耐久升到 Lv.${room.unlockDoorLevel || 5} 后解锁` };
+    if (room.capacity != null && h.room !== roomId) {
+      const used = st.house.humans.filter(x => x !== h && x.room === roomId).length;
+      if (used >= room.capacity) return { ok: false, reason: `${room.name}已住满` };
+    }
+    h.room = roomId;
+    track(st, 'assign_room', { human: h.name, room: roomId });
+    return { ok: true, human: h, room, text: `${h.name} 被安排到${room.name}。` };
+  }
+
+  function roomSummary(st) {
+    ensureRooms(st);
+    const active = protectionActive(st);
+    const protectedHumans = st.house.humans.filter(h => roomProtected(st, h.room)).length;
+    const importantUnlocked = ROOMS.filter(r => r.important && roomUnlocked(st, r.id)).length;
+    return {
+      protectionActive: active,
+      importantUnlocked,
+      protectedHumans,
+      vulnerableHumans: st.house.humans.length - protectedHumans,
+      toxin: st.house.toxin || null
+    };
   }
 
   /* -------------------------------------------------------------- 防御状态 */
@@ -223,7 +322,7 @@
           id: 'h1', name: '室友·小周', tag: '本屋住户', loyalty: 100,
           assignment: 'idle', level: 1, profession: '住户', trait: '熟悉屋况', specialty: ''
         }],
-        impostors: 0, killed: 0, impostorList: [], incidents: []
+        impostors: 0, killed: 0, impostorList: [], incidents: [], toxin: null
       },
       nextHumanId: 1, nextImpostorId: 1,
       recruits: makeRecruitOffer({ seed: s }),
@@ -491,6 +590,7 @@
     st.nightWrong = 0;
     st.nightLoss = 0;
     st.entity = null;
+    if (st.house) st.house.toxin = null;
     st.recap = [];
     st.alert = 3;
     st.ammo = D.ECONOMY.ammo.shotgunPerNight;
@@ -698,6 +798,8 @@
         const list = ensureImpostors(st);
         const recordId = 'i' + (st.nextImpostorId || list.length + 1);
         st.nextImpostorId = (st.nextImpostorId || list.length + 1) + 1;
+        ensureRooms(st);
+        const room = autoRoom(st, true);
         list.push({
           id: recordId,
           name: v.name,
@@ -707,6 +809,7 @@
           features: (v.features || []).slice(),
           seen: (v.seen || []).slice(),
           traits: (v.features || []).filter(id => F[id] && F[id].weight > 0).map(id => F[id].name),
+          room,
           killed: false
         });
         st.house.impostors += 1;
@@ -720,10 +823,12 @@
           ? v.pair.members
           : [v];
         entrants.forEach(p => {
+          ensureRooms(st);
+          const room = autoRoom(st, false);
           st.house.humans.push(normalizeHuman(st, {
             name: p.name, tag: p.tag || v.tag.name, loyalty: 100,
             canon: v.canon || null, role: p.role || v.role || '', bio: p.bio || v.bio || '', quote: p.quote || v.quote || '',
-            job: v.job || '', survivorType: v.survivorType || '', threat: !!p.threat
+            job: v.job || '', survivorType: v.survivorType || '', threat: !!p.threat, room
           }));
         });
         st.nightSheltered += entrants.length;
@@ -1029,6 +1134,60 @@
     };
   }
 
+  function toxinChance(st) {
+    const hasNurse = !!st.facilities.clinic && st.house.humans.some(h => h.assignment === 'clinic');
+    let p = TOXIN.baseChance || 0.45;
+    if (st.facilities.lighting) p -= TOXIN.lightingReduction || 0;
+    if (st.facilities.clinic) p -= (TOXIN.clinicReduction || 0);
+    if (hasNurse) p -= 0.05;
+    return Math.max(TOXIN.minChance || 0.10, p);
+  }
+
+  function pickKillVictim(st, impRecord) {
+    ensureRooms(st);
+    const imp = impRecord || (st.house.impostorList || []).find(r => !r.killed) || null;
+    const room = imp && imp.room ? imp.room : 'common';
+    /* 同房间优先：伪人就在屋里，房间保护只挡其他房间的隔间伪人 */
+    const sameRoom = st.house.humans.filter(h => h.room === room);
+    if (sameRoom.length) return {
+      victim: pick(st, sameRoom),
+      sameRoom: true,
+      room,
+      impostor: imp
+    };
+    const vulnerable = st.house.humans.filter(h => !roomProtected(st, h.room));
+    if (vulnerable.length) {
+      const victim = pick(st, vulnerable);
+      return {
+        victim,
+        sameRoom: false,
+        room: victim.room,
+        impostor: imp
+      };
+    }
+    return { victim: null, sameRoom: false, room, impostor: imp };
+  }
+
+  function applyNightToxin(st, imps) {
+    ensureRooms(st);
+    const chanceVal = toxinChance(st);
+    const exposed = st.house.humans.filter(h => !roomProtected(st, h.room));
+    const triggered = imps > 0 && exposed.length > 0 && chance(st, chanceVal);
+    st.house.toxin = triggered
+      ? { night: st.night, affected: exposed.length, chance: chanceVal, affectedIds: exposed.map(h => h.id) }
+      : null;
+    return st.house.toxin;
+  }
+
+  function toxinKillChance(st, info) {
+    const hasNurse = !!st.facilities.clinic && st.house.humans.some(h => h.assignment === 'clinic');
+    let p = st.facilities.clinic ? (hasNurse ? 0.05 : 0.15) : 0.3;
+    if (info && info.sameRoom) p += 0.10;
+    if (info && !info.sameRoom) p = Math.max(0.05, p - 0.05);
+    if (st.house && st.house.toxin && st.house.toxin.affected > 0) p += 0.05;
+    return clamp(p, 0, 0.95);
+  }
+
   function finishEntity(st, success) {
     const ent = st.entity;
     if (!ent) return null;
@@ -1100,8 +1259,18 @@
   function midnight(st) {
     const ev = [];
     ensureImpostors(st);
+    ensureRooms(st);
     const humans = st.house.humans.length;
     const imps = st.house.impostors;
+
+    /* M3 第二切片：伪人行动前释放毒素 */
+    const toxin = applyNightToxin(st, imps);
+    if (toxin) {
+      ev.push({
+        type: 'uneasy',
+        text: `空气里浮起一股甜腻的味道，像放久了的果子。普通隔间里传来翻身的响动，然后就没声了——${toxin.affected} 人吸进了毒素，睡得很沉。`
+      });
+    }
 
     /* 进屋的人，各自留下一点痕迹 */
     st.visitors.forEach(v => {
@@ -1142,18 +1311,23 @@
       ev.push({ type: 'breach', text: `屋里有两个伪人。凌晨三点，你听见它们同时从床上坐起来。` });
     } else if (imps === 1 && humans >= 1) {
       ensureHumans(st);
-      const hasNurse = !!st.facilities.clinic && st.house.humans.some(h => h.assignment === 'clinic');
-      const p = st.facilities.clinic ? (hasNurse ? 0.05 : 0.15) : 0.3;
+      const info = pickKillVictim(st);
+      if (!info.victim) {
+        ev.push({ type: 'uneasy', text: `伪人在门外站了一夜，没能碰到被保护房间里的人。` });
+      } else {
+      const p = toxinKillChance(st, info);
       if (chance(st, p)) {
-        const victim = pick(st, st.house.humans);
+        const victim = info.victim;
         st.house.humans = st.house.humans.filter(h => h !== victim);
-        const text = `夜半，你被一声短促的呜咽吵醒。${victim.name}的床是空的，只有一片湿痕。`;
+        const where = info.sameRoom ? '同房间' : '另一个房间';
+        const text = `夜半，你被一声短促的呜咽吵醒。${victim.name}的床是空的，只有一片湿痕。伪人先去了${where}。`;
         ev.push({ type: 'night_kill', text });
-        st.house.incidents.push({ type: 'night_kill', night: st.night, name: victim.name, text });
+        st.house.incidents.push({ type: 'night_kill', night: st.night, name: victim.name, room: victim.room, sameRoom: info.sameRoom, text });
         st.nightLoss = (st.nightLoss || 0) + 1;
         st.stats.nightLoss = (st.stats.nightLoss || 0) + 1;
       } else {
         ev.push({ type: 'uneasy', text: `门外的人一夜没走。你听见指甲沿着门缝，缓慢地来回刮。` });
+      }
       }
     }
 
@@ -1247,10 +1421,11 @@
     if (st.gold < c.cost) return { ok: false, reason: '金币不够' };
     st.gold -= c.cost;
     c.recruited = true;
+    ensureRooms(st);
     const human = normalizeHuman(st, {
       name: c.name, tag: '投奔者', loyalty: c.loyalty, profession: c.profession,
       specialty: c.specialty, level: c.level, trait: c.trait, assignment: 'idle',
-      survivorType: c.profession
+      survivorType: c.profession, room: autoRoom(st, false)
     });
     st.house.humans.push(human);
     st.stats.recruits = (st.stats.recruits || 0) + 1;
@@ -1349,6 +1524,7 @@
       humans, imps: st.house.impostors,
       foodLeft: st.food,
       nightLoss: st.nightLoss || 0,
+      rooms: roomSummary(st),
       correctRate,
       battle: st.battle || null,
       entity: st.entity && st.entity.resolved
@@ -1512,6 +1688,8 @@
     finishNight, buy, nextNight, midnight, nightConfig, explain, scoreOf,
     assignJob, recruit, produceYields, ensureHumans, ensureDefense,
     ensureImpostors, entityInspect, completeNight,
+    ensureRooms, roomDef, roomUnlocked, protectionActive, roomProtected,
+    roomCount, autoRoom, assignRoom, roomSummary, toxinChance, pickKillVictim, toxinKillChance,
     turretLevel, turretTotalAmmo, combatBonus, resolveDefense,
     beginPaleMan, paleManTick, paleManElapse, paleManPause, paleManResume,
     paleManOpen, paleManAnswer, resolvePaleMan, leavePaleMan, paleManActive,

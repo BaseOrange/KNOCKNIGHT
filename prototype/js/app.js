@@ -179,6 +179,7 @@
       ? '「' + (h.quote || c.quote) + '」'
       : '「先让我干活吧。」';
     renderJobMenu(h);
+    renderRoomMenu(h);
     el('resident-modal').classList.add('on');
   }
 
@@ -203,6 +204,34 @@
       : '岗位只能在白天结算时安排。';
   }
 
+  function renderRoomMenu(h) {
+    const wrap = el('rm-room-buttons');
+    if (!wrap) return;
+    const room = KN.roomDef(h.room || 'main') || { name: '主宿舍' };
+    const summary = KN.roomSummary(st);
+    el('rm-room-state').textContent = `当前：${room.name}${KN.roomProtected(st, room.id) ? '（受保护）' : ''}`;
+    const canAssign = st.phase === 'settle';
+    wrap.innerHTML = (D.ROOMS || []).map(r => {
+      const locked = !KN.roomUnlocked(st, r.id);
+      const active = (h.room || 'main') === r.id;
+      const used = KN.roomCount(st, r.id, false) - (active ? 1 : 0);
+      const full = r.capacity != null && !active && used >= r.capacity;
+      const protectedNow = KN.roomProtected(st, r.id);
+      const tip = locked
+        ? `门耐久升到 Lv.${r.unlockDoorLevel || 5} 后解锁`
+        : full
+          ? '已住满'
+          : `${protectedNow ? '受保护' : '不受保护'}${r.capacity != null ? ` · ${used}/${r.capacity}` : ''}`;
+      return `<button class="rm-job-btn ${active ? 'active' : ''}" data-room-assign="${h.id}" data-room="${r.id}"
+        ${(!canAssign || locked || full) ? 'disabled' : ''} title="${tip}">
+        <b>${r.name}</b><small>${locked ? '未解锁：门 Lv.' + (r.unlockDoorLevel || 5) : `${full ? '已满' : protectedNow ? '受保护' : '不受保护'}${r.capacity != null ? ' · ' + used + '/' + r.capacity : ''}`}</small>
+      </button>`;
+    }).join('');
+    el('rm-room-hint').textContent = summary.protectionActive
+      ? `已保护 ${summary.protectedHumans}/${st.house.humans.length} 人；${summary.protectedHumans}/${st.house.humans.length} 人处于受保护房间。`
+      : `门当前 Lv.${st.door.level}；升到 Lv.5 后房间保护生效。`;
+  }
+
   function onAssign(humanId, jobId) {
     const r = KN.assignJob(st, humanId, jobId);
     if (!r.ok) { toast(r.reason); return; }
@@ -211,6 +240,17 @@
     renderHUD();
     renderShop();
     renderJobMenu(r.human);
+    save();
+  }
+
+  function onAssignRoom(humanId, roomId) {
+    const r = KN.assignRoom(st, humanId, roomId);
+    if (!r.ok) { toast(r.reason); return; }
+    toast(r.text);
+    SFX.play('click', 560);
+    renderHUD();
+    renderJobMenu(r.human);
+    renderRoomMenu(r.human);
     save();
   }
 
@@ -483,6 +523,18 @@
     }
     if (settle.nightLoss) {
       rows.push(['夜半失踪', settle.nightLoss + ' 人', 'neg']);
+    }
+    if (settle.rooms) {
+      rows.push([
+        '房间保护',
+        settle.rooms.protectionActive
+          ? `${settle.rooms.protectedHumans} 人受保护` + (settle.rooms.vulnerableHumans ? ` · ${settle.rooms.vulnerableHumans} 人无保护` : '')
+          : '门未到 Lv.5',
+        settle.rooms.vulnerableHumans ? 'zero' : 'pos'
+      ]);
+      if (settle.rooms.toxin) {
+        rows.push(['夜间毒素', `${settle.rooms.toxin.affected} 人沉睡`, 'neg']);
+      }
     }
     if (settle.entity) {
       rows.push([
@@ -1137,6 +1189,11 @@
     el('rm-job-buttons').addEventListener('click', e => {
       const b = e.target.closest('[data-assign]');
       if (b && !b.disabled) onAssign(b.dataset.assign, b.dataset.job);
+    });
+    const roomWrap = el('rm-room-buttons');
+    if (roomWrap) roomWrap.addEventListener('click', e => {
+      const b = e.target.closest('[data-room-assign]');
+      if (b && !b.disabled) onAssignRoom(b.dataset.roomAssign, b.dataset.room);
     });
     el('rm-close').addEventListener('click', closeResidentModal);
     el('resident-modal').addEventListener('click', e => {
