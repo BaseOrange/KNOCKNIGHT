@@ -144,12 +144,12 @@
         const artId = canon.art || canon.id;
         return `<button class="resident canon" data-human="${h.id}" data-canon="${canon.id}" title="查看档案与岗位">
           <span class="res-thumb">${Art.npcPortrait(artId)}<img src="assets/art/npc/canon-${artId}.png" alt="" onerror="this.style.display='none'"></span>
-          <span class="res-info"><b>${h.name}</b><small>${role}${jobText} · ${floorText}</small></span>
+          <span class="res-info"><b>${h.name}</b><small>${role}${jobText} · ${floorText}${h.hurt > 0 ? ' · 养伤' : ''}</small></span>
         </button>`;
       }
       return `<button class="resident" data-human="${h.id}" title="查看档案与岗位">
         <span class="res-dot"></span>
-        <span class="res-info"><b>${h.name}</b><small>${h.profession || h.survivorType || h.tag || '屋内住户'}${jobText} · ${floorText}</small></span>
+        <span class="res-info"><b>${h.name}</b><small>${h.profession || h.survivorType || h.tag || '屋内住户'}${jobText} · ${floorText}${h.hurt > 0 ? ' · 养伤' : ''}</small></span>
       </button>`;
     }).join('');
     lists.forEach(list => { list.innerHTML = html; });
@@ -170,9 +170,9 @@
     }
     el('rm-kicker').textContent = c ? '原著同伴' : (h.tag === '投奔者' ? '投奔者' : '屋内住户');
     el('rm-name').textContent = h.name;
-    el('rm-role').textContent = c
+    el('rm-role').textContent = (c
       ? (h.survivorType ? h.survivorType + ' · ' + c.role : c.role)
-      : `${h.profession || '住户'} · Lv.${h.level || 1} · 忠诚 ${h.loyalty == null ? 100 : h.loyalty}`;
+      : `${h.profession || '住户'} · Lv.${h.level || 1} · 忠诚 ${h.loyalty == null ? 100 : h.loyalty}`) + (h.hurt > 0 ? ' · 养伤中' : '');
     el('rm-bio').textContent = c
       ? (h.bio || c.bio)
       : `${h.trait || '普通人'}。${h.tag === '投奔者' ? '天亮时投奔到这里，愿意用工作换一张床位。' : '原本就住在这间屋里。'}`;
@@ -191,19 +191,23 @@
     const current = jobNameOf(h.assignment) || '待命';
     el('rm-job-state').textContent = '当前：' + current;
     const canAssign = st.phase === 'settle';
+    const hurt = h.hurt > 0;
     wrap.innerHTML = (D.JOBS || []).map(j => {
       const locked = !!j.facility && !st.facilities[j.facility];
       const active = (h.assignment || 'idle') === j.id;
       const fac = j.facility ? (D.FACILITIES || []).find(f => f.id === j.facility) : null;
-      const tip = locked ? `需要${fac ? fac.name : '设施'}` : j.desc;
+      const resting = hurt && j.id !== 'idle';
+      const tip = locked ? `需要${fac ? fac.name : '设施'}` : resting ? '正在养伤，今天需要休息' : j.desc;
       return `<button class="rm-job-btn ${active ? 'active' : ''}" data-assign="${h.id}" data-job="${j.id}"
-        ${(!canAssign || locked) ? 'disabled' : ''} title="${tip}">
-        <b>${j.name}</b><small>${locked ? '未解锁：' + (fac ? fac.name : '设施') : j.desc}</small>
+        ${(!canAssign || locked || resting) ? 'disabled' : ''} title="${tip}">
+        <b>${j.name}</b><small>${locked ? '未解锁：' + (fac ? fac.name : '设施') : resting ? '养伤中：今天需要休息' : j.desc}</small>
       </button>`;
     }).join('');
-    el('rm-job-hint').textContent = canAssign
-      ? '天亮时结算岗位产出。每人只能担任一个岗位。'
-      : '岗位只能在白天结算时安排。';
+    el('rm-job-hint').textContent = hurt
+      ? `${h.name}正在养伤，今天只能休息。`
+      : canAssign
+        ? '天亮时结算岗位产出。每人只能担任一个岗位。'
+        : '岗位只能在白天结算时安排。';
   }
 
   function renderRoomMenu(h) {
@@ -296,6 +300,8 @@
 
   function renderDots() {
     qsa('.alert-dots .dot').forEach((d, i) => d.classList.toggle('on', i < st.alert));
+    const box = qs('.alert-dots');
+    if (box) box.title = `警觉值 ${Math.max(0, st.alert)}/5${st.alertBonus ? ` · 观察加成 +${st.alertBonus}` : ''}`;
   }
 
   /* ------------------------------------------------------------- 行动条 */
@@ -555,7 +561,7 @@
       ['正确率', Math.round(settle.correctRate * 100) + '%', 'zero']
     ];
     if (settle.yields && settle.yields.length) {
-      rows.push(['岗位产出', settle.yields.map(y => y.name + ' +' + y.amount).join(' · '), 'pos']);
+      rows.push(['岗位产出', settle.yields.map(y => y.label || (y.name + ' +' + y.amount)).join(' · '), 'pos']);
     }
     if (settle.nightLoss) {
       rows.push(['夜半失踪', settle.nightLoss + ' 人', 'neg']);

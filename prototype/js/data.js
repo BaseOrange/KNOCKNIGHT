@@ -607,8 +607,8 @@
   ];
   const FACILITIES = [
     { id: 'kitchen', name: '厨房', cost: 40, desc: '食物消耗 −25%' },
-    { id: 'workshop', name: '工匠房', cost: 60, desc: '解锁工匠岗位，可把废料做成金币' },
-    { id: 'lighting', name: '照明', cost: 25, desc: '观察必定给出完整信息' },
+    { id: 'workshop', name: '工匠房', cost: 60, desc: '解锁工匠与探索岗位，可把废料做成金币或外出搜集物资' },
+    { id: 'lighting', name: '照明', cost: 25, desc: '观察必定给出完整信息，并解锁观察岗位' },
     { id: 'radio', name: '收音机', cost: 60, desc: '提前一夜听到播报（可能被篡改）' },
     { id: 'clinic', name: '医务室', cost: 80, desc: '夜半伤亡减半' },
     { id: 'combat', name: '战斗区域', cost: 50, desc: '解锁战斗值守岗位与炮塔建造（平衡改编）' },
@@ -623,7 +623,9 @@
     { id: 'kitchen', name: '帮厨', desc: '天亮时额外获得 2 份食物', facility: 'kitchen', basis: '平衡改编' },
     { id: 'clinic', name: '护理', desc: '夜半伤亡概率降至 5%；天亮时 +1 声望', facility: 'clinic', basis: '平衡改编' },
     { id: 'craft', name: '工匠', desc: '天亮时带回 2 金币', facility: 'workshop', basis: '平衡改编' },
-    { id: 'combat', name: '战斗值守', desc: '夜袭时每座炮塔每发基础伤害 +2；战斗专长 +2、等级 ≥2 再 +1', facility: 'combat', basis: '平衡改编' }
+    { id: 'combat', name: '战斗值守', desc: '夜袭时每座炮塔每发基础伤害 +2；战斗专长 +2、等级 ≥2 再 +1', facility: 'combat', basis: '平衡改编' },
+    { id: 'scout', name: '观察', desc: '夜里盯紧门外；每名观察者让当晚警觉 +1（最多 +2）', facility: 'lighting', basis: '平衡改编' },
+    { id: 'explore', name: '探索', desc: '天亮前外出搜集物资；带回食物、金币或弹药，有概率受伤', facility: 'workshop', basis: '平衡改编' }
   ];
 
   const RECRUIT_POOL = [

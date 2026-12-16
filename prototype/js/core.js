@@ -71,6 +71,7 @@
     if (h.specialty === undefined) h.specialty = h.job === 'doctor' ? 'clinic' : '';
     if (!h.room) h.room = 'main';
     if (!h.floor) h.floor = (st.building && st.building.current) || 1;
+    if (typeof h.hurt !== 'number' || h.hurt < 0) h.hurt = 0;
     return h;
   }
 
@@ -428,6 +429,22 @@
 
   function turretTotalAmmo(st) {
     return ensureDefense(st).reduce((n, t) => n + (t.ammo || 0), 0);
+  }
+
+  function addTurretAmmo(st, amount) {
+    let left = Math.max(0, Math.floor(Number(amount) || 0));
+    let added = 0;
+    for (const t of ensureDefense(st)) {
+      if (left <= 0) break;
+      const max = turretLevel(t).ammoMax;
+      const take = Math.min(left, Math.max(0, max - (t.ammo || 0)));
+      if (take > 0) {
+        t.ammo = (t.ammo || 0) + take;
+        added += take;
+        left -= take;
+      }
+    }
+    return added;
   }
 
   function combatBonus(st, floorNo) {
@@ -884,7 +901,9 @@
     st.entity = null;
     if (st.house) st.house.toxin = null;
     st.recap = [];
-    st.alert = 3;
+    const scouts = ((st.house && st.house.humans) || []).filter(h => h.assignment === 'scout').length;
+    st.alertBonus = Math.min(2, scouts);
+    st.alert = 3 + st.alertBonus;
     st.ammo = D.ECONOMY.ammo.shotgunPerNight;
 
     /* 官方播报 */
@@ -1942,6 +1961,9 @@
       const fac = (D.FACILITIES || []).find(f => f.id === job.facility);
       return { ok: false, reason: `需要先建造${fac ? fac.name : '设施'}` };
     }
+    if (h.hurt > 0 && job.id !== 'idle') {
+      return { ok: false, reason: `${h.name}正在养伤，今天需要休息` };
+    }
     h.assignment = job.id;
     track(st, 'assign_job', { human: h.name, job: job.id });
     return { ok: true, human: h, job, text: `${h.name} 被安排为${job.name}。` };
@@ -2007,6 +2029,63 @@
       st.gold += amount;
       yields.push({ id: 'craft', name: jobName('craft'), kind: 'gold', amount, text: `工匠敲敲打打，金币 +${amount}。` });
     }
+    if (counts.explore) {
+      const explorers = st.house.humans.filter(h => h.assignment === 'explore' && !(h.hurt > 0));
+      let food = 0;
+      let gold = 0;
+      let ammo = 0;
+      const injured = [];
+      explorers.forEach(h => {
+        let risk = 0.18;
+        if (h.specialty === 'combat') risk -= 0.08;
+        if ((h.level || 1) >= 2) risk -= 0.04;
+        risk = Math.max(0.06, risk);
+        if (chance(st, risk)) {
+          h.hurt = 1;
+          h.assignment = 'idle';
+          injured.push(h.name);
+          return;
+        }
+        const roll = rnd(st);
+        if (roll < 0.35) food += 2;
+        else if (roll < 0.65) gold += 3;
+        else ammo += 2;
+      });
+      if (food > 0) {
+        st.food += food;
+        yields.push({
+          id: 'explore', name: jobName('explore'), kind: 'food', amount: food,
+          label: `探索食物 +${food}`, text: `探索的人回来了，带回了食物 +${food}。`
+        });
+      }
+      if (gold > 0) {
+        st.gold += gold;
+        yields.push({
+          id: 'explore', name: jobName('explore'), kind: 'gold', amount: gold,
+          label: `探索金币 +${gold}`, text: `探索的人回来了，带回了金币 +${gold}。`
+        });
+      }
+      if (ammo > 0) {
+        const added = addTurretAmmo(st, ammo);
+        if (added > 0) {
+          yields.push({
+            id: 'explore', name: jobName('explore'), kind: 'ammo', amount: added,
+            label: `探索弹药 +${added}`, text: `探索的人从废弃箱子里翻出弹药，炮塔弹药 +${added}。`
+          });
+        } else {
+          yields.push({
+            id: 'explore', name: jobName('explore'), kind: 'none', amount: 0,
+            label: '探索弹药已满', text: '探索的人带回一盒弹药，但炮塔弹药已经装满了。'
+          });
+        }
+      }
+      if (injured.length) {
+        yields.push({
+          id: 'explore', name: jobName('explore'), kind: 'hurt', amount: injured.length,
+          label: `探索受伤 ${injured.length}`, text: `探索出了意外：${injured.join('、')}受了伤，今天需要休养。`
+        });
+      }
+    }
     return yields;
   }
 
@@ -2023,6 +2102,8 @@
   function completeNight(st, events) {
     events = Array.isArray(events) ? events : [];
     st.phase = 'settle';
+    ensureHumans(st);
+    st.house.humans.forEach(h => { if (h.hurt > 0) h.hurt -= 1; });
     let yields = [];
     let jobFood = 0;
     let jobGold = 0;
@@ -2270,7 +2351,7 @@
     ensureBuilding, currentFloor, floorDef, floorUnlocked, nextFloorDef, switchFloor,
     floorCount, floorImpostorCount, floorTurretCount, turretCapacity, overCapacity,
     buildingSummary, moveHumanFloor, floorBedCapacity,
-    turretLevel, turretTotalAmmo, combatBonus, resolveDefense,
+    turretLevel, turretTotalAmmo, addTurretAmmo, combatBonus, resolveDefense,
     searchlightActive, turretUpgradeInfo,
     beginPaleMan, paleManTick, paleManElapse, paleManPause, paleManResume,
     paleManOpen, paleManAnswer, resolvePaleMan, leavePaleMan, paleManActive, paleRequirement,
