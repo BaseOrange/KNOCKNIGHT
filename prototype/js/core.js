@@ -2893,7 +2893,7 @@
       result.food = reward('danger', 'food', 1);
       result.gold = reward('danger', 'gold', 0);
       result.ammo = reward('danger', 'ammo', 0);
-      const threat = map.id === 'supermarket' ? '货架后面的伪人' : '走廊深处的伪人';
+      const threat = map.threat || (map.id === 'supermarket' ? '货架后面的伪人' : '暗处的伪人');
       result.text = `${lead}探索队在${map.name}撞上了${threat}。${team.length ? '他们扔下部分物资，拼命跑了回来。' : '没有人回来。'}`;
       if (team.length) {
         const victim = team[Math.floor(rnd(st) * team.length)];

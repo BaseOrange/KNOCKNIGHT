@@ -1,4 +1,4 @@
-/* M6 夜间探索：学校地下超市 + 无尽长廊路线事件 */
+/* M6 夜间探索：学校地下超市 + 无尽长廊 + 403 房路线事件 */
 const path = require('path');
 const KN = require(path.join(__dirname, '..', 'prototype', 'js', 'core.js'));
 
@@ -171,6 +171,96 @@ function settle(seed) {
   assert(rewardsOk, '无尽长廊追脚步声收益按倍率结算');
   assert(ammoOk, '探索返回的弹药计入 st.ammo');
   assert(!eventMissing, '探索结果保留路线事件文本与路线名');
+}
+
+/* ---------- M6 第三切片：403 房 ---------- */
+{
+  const maps = KN.D.EXPLORATION.maps;
+  const room = maps.find(m => m.id === 'room403');
+  assert(room && room.name === '403 房', '探索地图包含 403 房');
+  assert(room.unlockNight === 6 && room.costFood === 4 && room.minTeam === 1 && room.maxTeam === 2, '403 房第 6 夜解锁、消耗 4 食物、1-2 人');
+  assert(room.success.food === 5 && room.success.gold === 22 && room.success.ammo === 6, '403 房成功档高物资且含弹药');
+  assert(room.partial.food === 2 && room.partial.gold === 10 && room.partial.ammo === 2, '403 房部分成功档含少量弹药');
+  assert(room.danger.food === 0 && room.danger.gold === 0 && room.danger.ammo === 0, '403 房危险档无收获');
+  assert(room.threat === '403 房主的打手', '403 房配置专属威胁文本');
+  assert(Array.isArray(room.plans) && room.plans.some(p => p.id === 'stealth') && room.plans.some(p => p.id === 'raid'), '403 房包含撬锁与踹门两条路线');
+
+  const st = settle(9001);
+  st.night = 4;
+  const early = KN.launchExpedition(st, 'room403', ['h1']);
+  assert(!early.ok && /第 6 夜/.test(early.reason) && st.food === 10, '403 房未解锁时不能出发且不扣食物');
+  st.night = 5;
+  const badPlan = KN.launchExpedition(st, 'room403', ['h1'], 'no-such-route');
+  assert(!badPlan.ok && /路线/.test(badPlan.reason) && st.food === 10, '403 房非法路线不扣食物');
+  const ok = KN.launchExpedition(st, 'room403', ['h1']);
+  assert(ok.ok && st.food === 6, '403 房出发扣除 4 食物');
+  assert(st.expedition && st.expedition.planId === 'stealth' && st.expedition.planName === '趁夜撬锁', '未指定路线时默认趁夜撬锁');
+
+  const st3 = settle(9002);
+  st3.night = 5;
+  st3.house.humans.push({ id: 'h2', name: '测试甲', assignment: 'idle' }, { id: 'h3', name: '测试乙', assignment: 'idle' });
+  const tooMany = KN.launchExpedition(st3, 'room403', ['h1', 'h2', 'h3']);
+  assert(!tooMany.ok && /最多派 2 名/.test(tooMany.reason) && st3.food === 10, '403 房最多派 2 人且超员不扣食物');
+
+  const badOutcome = settle(9003);
+  badOutcome.night = 5;
+  badOutcome.food = 15;
+  const raidLaunch = KN.launchExpedition(badOutcome, 'room403', ['h1'], 'raid');
+  assert(raidLaunch.ok && badOutcome.expedition.planId === 'raid' && badOutcome.expedition.planName === '正面踹门', '403 房可选择正面踹门');
+}
+
+/* ---------- 403 房路线影响成功率、倍率、威胁与死亡分支 ---------- */
+{
+  let stealthSuccess = 0, raidSuccess = 0;
+  const outcomes = { stealth: { success: 0, partial: 0, danger: 0 }, raid: { success: 0, partial: 0, danger: 0 } };
+  let stealthRewardsOk = true, raidRewardsOk = true, threatOk = true, planTextOk = true, ammoOk = true;
+  let injuredSeen = false, deadSeen = false;
+  for (let seed = 1; seed <= 300; seed++) {
+    const a = settle(seed + 2000);
+    a.night = 5; a.food = 15;
+    KN.launchExpedition(a, 'room403', ['h1'], 'stealth');
+    KN.startNight(a);
+    const ra = KN.completeNight(a).expedition;
+    if (ra.outcome === 'success') stealthSuccess++;
+    outcomes.stealth[ra.outcome]++;
+    if (ra.planId !== 'stealth' || !(ra.text || '').includes('403 侧窗') || !(ra.text || '').includes(ra.planEvent)) planTextOk = false;
+    if (ra.outcome === 'success' && (ra.food !== 5 || ra.gold !== 22 || ra.ammo !== 6)) stealthRewardsOk = false;
+    if (ra.outcome === 'partial' && (ra.food !== 2 || ra.gold !== 10 || ra.ammo !== 2)) stealthRewardsOk = false;
+    if (ra.outcome === 'danger') {
+      if (ra.food !== 0 || ra.gold !== 0 || ra.ammo !== 0) stealthRewardsOk = false;
+      if (!(ra.text || '').includes('撞上了403 房主的打手')) threatOk = false;
+    }
+    if (ra.injured && ra.injured.length) injuredSeen = true;
+    if (ra.dead && ra.dead.length) deadSeen = true;
+
+    const b = settle(seed + 2000);
+    b.night = 5; b.food = 15;
+    KN.launchExpedition(b, 'room403', ['h1'], 'raid');
+    KN.startNight(b);
+    const ammoBefore = b.ammo;
+    const rb = KN.completeNight(b).expedition;
+    if (rb.outcome === 'success') raidSuccess++;
+    outcomes.raid[rb.outcome]++;
+    if (rb.planId !== 'raid' || !(rb.text || '').includes('403 的防盗门') || !(rb.text || '').includes(rb.planEvent)) planTextOk = false;
+    if (rb.outcome === 'success' && (rb.food !== 7 || rb.gold !== 30 || rb.ammo !== 8)) raidRewardsOk = false;
+    if (rb.outcome === 'partial' && (rb.food !== 3 || rb.gold !== 14 || rb.ammo !== 3)) raidRewardsOk = false;
+    if (rb.outcome === 'danger') {
+      if (rb.food !== 0 || rb.gold !== 0 || rb.ammo !== 0) raidRewardsOk = false;
+      if (!(rb.text || '').includes('撞上了403 房主的打手')) threatOk = false;
+    }
+    if (b.ammo !== ammoBefore + rb.ammo) ammoOk = false;
+    if (rb.injured && rb.injured.length) injuredSeen = true;
+    if (rb.dead && rb.dead.length) deadSeen = true;
+  }
+  assert(stealthSuccess > raidSuccess, '403 房趁夜撬锁成功率高于正面踹门', `${stealthSuccess} vs ${raidSuccess}`);
+  for (const k of ['stealth', 'raid']) {
+    assert(outcomes[k].success > 0 && outcomes[k].partial > 0 && outcomes[k].danger > 0, `403 房 ${k} 三档结果均可出现`, JSON.stringify(outcomes[k]));
+  }
+  assert(stealthRewardsOk && raidRewardsOk, '403 房三档奖励与路线倍率结算正确');
+  assert(threatOk, '403 房危险结果使用 403 房主的打手威胁文本');
+  assert(planTextOk, '403 房结果保留路线事件文本与路线名');
+  assert(ammoOk, '403 房探索返回的弹药计入 st.ammo');
+  assert(injuredSeen && deadSeen, '403 房受伤与死亡分支在多种子下均可出现');
 }
 
 if (bad) {

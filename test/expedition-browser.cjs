@@ -152,6 +152,56 @@ function check(name, cond, extra) {
     if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-corridor-result.png', Buffer.from(r.result.data, 'base64'));
   });
 
+  /* 403 房：第 6 夜解锁、两条路线、强攻倍率与专属威胁 */
+  await saveState(`(()=>{
+    const s = KN.createRun(882206);
+    s.phase='settle'; s.night=5; s.gold=60; s.food=15;
+    s.house.humans = [
+      { id:'h1', name:'室友·小周', tag:'本屋住户', assignment:'idle', level:1, profession:'住户', trait:'熟悉屋况', room:'main', floor:1 },
+      { id:'h2', name:'投奔者·阿岚', tag:'投奔者', assignment:'idle', level:1, profession:'护理', trait:'勤快', room:'common', floor:1 }
+    ];
+    s.settle = { night:5, sheltered:0, killed:0, wrong:0, gold:10, killGold:0, jobGold:0, jobFood:0, yields:[], food:-2, foodLeft:15, humans:2, imps:0, correctRate:1, events:[], battle:null, expedition:null, entity:null, killBoard:null, nightLoss:0, over:null };
+    return s;
+  })()`);
+  check('第 6 夜前 403 房在地图列表可选', await js(`(()=>{ const b=document.querySelector('[data-exp-map="room403"]'); return !!b && !b.disabled; })()`) === true);
+  await js(`document.querySelector('[data-exp-map="room403"]').click()`);
+  await sleep(200);
+  const roomPanel = await txt('#dawn-expedition');
+  check('选择 403 房后显示高物资收益与撬锁/踹门两条路线', roomPanel.includes('403 房') && roomPanel.includes('趁夜撬锁') && roomPanel.includes('正面踹门') && roomPanel.includes('4 食物'));
+  check('403 房默认趁夜撬锁并展示路线事件预告', await js(`document.querySelector('[data-exp-plan="stealth"]').classList.contains('active') && document.querySelector('#dawn-expedition').textContent.includes('楼道声控灯坏了')`) === true);
+  check('403 房展示 403 房主打手与原著改编说明', roomPanel.includes('403 房主盘踞的屋子') && roomPanel.includes('403 房主与打手') && roomPanel.includes('原著第 127–130 章'));
+  await js(`document.querySelector('[data-exp-plan="raid"]').click()`);
+  await sleep(200);
+  check('切换正面踹门后路线事件与提示更新', await js(`document.querySelector('[data-exp-plan="raid"]').classList.contains('active') && document.querySelector('#dawn-expedition').textContent.includes('一脚踹开 403 的防盗门')`) === true);
+  await js(`document.querySelector('[data-exp-member="h1"]').click(); document.querySelector('[data-exp-member="h2"]').click()`);
+  await sleep(150);
+  check('403 房可同时选择两名队员并激活出发', await js(`document.querySelector('[data-exp-member="h1"]').classList.contains('active') && document.querySelector('[data-exp-member="h2"]').classList.contains('active') && !document.querySelector('[data-exp-launch]').disabled && document.querySelector('[data-exp-launch]').textContent.includes('派队出发')`) === true);
+  await send('Page.captureScreenshot', { format: 'png' }).then(r => {
+    if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-403-plan.png', Buffer.from(r.result.data, 'base64'));
+  });
+  await js(`document.querySelector('[data-exp-launch]').click()`);
+  await sleep(400);
+  const roomLaunch = await js(`(()=>{ const s = JSON.parse(localStorage.getItem('knocknight.save.v1')); return { food:s.food, map:s.expedition && s.expedition.mapId, plan:s.expedition && s.expedition.planId, planName:s.expedition && s.expedition.planName, members:s.expedition && s.expedition.memberIds }; })()`);
+  check('403 房出发扣 4 食物并保存强攻路线与两名队员', roomLaunch.food === 11 && roomLaunch.map === 'room403' && roomLaunch.plan === 'raid' && roomLaunch.planName === '正面踹门' && roomLaunch.members.length === 2, JSON.stringify(roomLaunch));
+  check('403 房出发后显示探索中与路线', (await txt('#dawn-expedition')).includes('403 房') && (await txt('#dawn-expedition')).includes('路线：正面踹门') && (await txt('#dawn-expedition')).includes('探索中'));
+  await send('Page.captureScreenshot', { format: 'png' }).then(r => {
+    if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-403-active.png', Buffer.from(r.result.data, 'base64'));
+  });
+
+  await saveState(`(()=>{
+    const s = KN.createRun(882207);
+    s.phase='settle'; s.night=6; s.gold=90; s.food=20;
+    s.settle = { night:6, sheltered:0, killed:0, wrong:0, gold:12, killGold:0, jobGold:0, jobFood:0, yields:[], food:-2, foodLeft:20, humans:2, imps:0, correctRate:1, events:[], battle:null, expedition:{ mapId:'room403', mapName:'403 房', outcome:'success', title:'满载而归', text:'你们一脚踹开 403 的防盗门。屋里几个打手愣了一下，随即抓起了手边的武器。 探索队从403 房带回了 7 份食物和 30 金币，还有 8 发弹药。他们没敢多留。', food:7, gold:30, ammo:8, planId:'raid', planName:'正面踹门', planEvent:'你们一脚踹开 403 的防盗门。屋里几个打手愣了一下，随即抓起了手边的武器。', injured:[], dead:[], members:['室友·小周','投奔者·阿岚'] }, entity:null, killBoard:null, nightLoss:0, over:null };
+    s.lastExpedition = s.settle.expedition;
+    return s;
+  })()`);
+  const roomResult = await js(`(document.querySelector('#dawn-expedition .exp-result')||{}).innerText || ''`);
+  check('403 房结果卡展示地图、路线与事件文本', roomResult.includes('403 房') && roomResult.includes('正面踹门') && roomResult.includes('403 的防盗门'));
+  check('403 房结果卡展示强攻倍率后的食物/金币/弹药收益', roomResult.includes('食物 +7') && roomResult.includes('金币 +30') && roomResult.includes('弹药 +8'));
+  await send('Page.captureScreenshot', { format: 'png' }).then(r => {
+    if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-403-result.png', Buffer.from(r.result.data, 'base64'));
+  });
+
   /* 结算结果展示 */
   await saveState(`(()=>{
     const s = KN.createRun(882202);
