@@ -1,4 +1,4 @@
-/* M6 夜间探索：学校地下超市 + 无尽长廊 + 403 房路线事件 */
+/* M6 夜间探索：学校地下超市 + 无尽长廊 + 403 房 + 城郊厂房路线事件 */
 const path = require('path');
 const KN = require(path.join(__dirname, '..', 'prototype', 'js', 'core.js'));
 
@@ -261,6 +261,98 @@ function settle(seed) {
   assert(planTextOk, '403 房结果保留路线事件文本与路线名');
   assert(ammoOk, '403 房探索返回的弹药计入 st.ammo');
   assert(injuredSeen && deadSeen, '403 房受伤与死亡分支在多种子下均可出现');
+}
+
+/* ---------- M6 第四切片：城郊厂房 ---------- */
+{
+  const maps = KN.D.EXPLORATION.maps;
+  const factory = maps.find(m => m.id === 'factory');
+  assert(factory && factory.name === '城郊厂房', '探索地图包含城郊厂房');
+  assert(factory.unlockNight === 8 && factory.costFood === 5 && factory.minTeam === 1 && factory.maxTeam === 2, '城郊厂房第 8 夜解锁、消耗 5 食物、1-2 人');
+  assert(factory.success.food === 6 && factory.success.gold === 30 && factory.success.ammo === 8, '城郊厂房成功档高物资且含弹药');
+  assert(factory.partial.food === 3 && factory.partial.gold === 14 && factory.partial.ammo === 4, '城郊厂房部分成功档含少量弹药');
+  assert(factory.danger.food === 0 && factory.danger.gold === 0 && factory.danger.ammo === 0, '城郊厂房危险档无收获');
+  assert(factory.threat === '除伪部队的驻厂巡逻队', '城郊厂房配置专属威胁文本');
+  assert(Array.isArray(factory.plans) && factory.plans.some(p => p.id === 'sneak') && factory.plans.some(p => p.id === 'raid'), '城郊厂房包含绕后摸仓库与闯进守卫区两条路线');
+  assert((factory.note || '').includes('第 343 章') && (factory.note || '').includes('平衡改编'), '城郊厂房标注原著来源与改编说明');
+
+  const st = settle(11001);
+  st.night = 6;
+  const early = KN.launchExpedition(st, 'factory', ['h1']);
+  assert(!early.ok && /第 8 夜/.test(early.reason) && st.food === 10, '城郊厂房未解锁时不能出发且不扣食物');
+  st.night = 7;
+  const badPlan = KN.launchExpedition(st, 'factory', ['h1'], 'no-such-route');
+  assert(!badPlan.ok && /路线/.test(badPlan.reason) && st.food === 10, '城郊厂房非法路线不扣食物');
+  const ok = KN.launchExpedition(st, 'factory', ['h1']);
+  assert(ok.ok && st.food === 5, '城郊厂房出发扣除 5 食物');
+  assert(st.expedition && st.expedition.planId === 'sneak' && st.expedition.planName === '绕后摸仓库', '未指定路线时默认绕后摸仓库');
+
+  const st3 = settle(11002);
+  st3.night = 7;
+  st3.food = 15;
+  st3.house.humans.push({ id: 'h2', name: '测试甲', assignment: 'idle' }, { id: 'h3', name: '测试乙', assignment: 'idle' });
+  const tooMany = KN.launchExpedition(st3, 'factory', ['h1', 'h2', 'h3']);
+  assert(!tooMany.ok && /最多派 2 名/.test(tooMany.reason) && st3.food === 15, '城郊厂房最多派 2 人且超员不扣食物');
+
+  const raidLaunch = settle(11003);
+  raidLaunch.night = 7;
+  raidLaunch.food = 15;
+  const raidOk = KN.launchExpedition(raidLaunch, 'factory', ['h1'], 'raid');
+  assert(raidOk.ok && raidLaunch.expedition.planId === 'raid' && raidLaunch.expedition.planName === '闯进守卫区', '城郊厂房可选择闯进守卫区');
+}
+
+/* ---------- 城郊厂房路线影响成功率、倍率、威胁与死亡分支 ---------- */
+{
+  let sneakSuccess = 0, raidSuccess = 0;
+  const outcomes = { sneak: { success: 0, partial: 0, danger: 0 }, raid: { success: 0, partial: 0, danger: 0 } };
+  let sneakRewardsOk = true, raidRewardsOk = true, threatOk = true, planTextOk = true, ammoOk = true;
+  let injuredSeen = false, deadSeen = false;
+  for (let seed = 1; seed <= 300; seed++) {
+    const a = settle(seed + 3000);
+    a.night = 7; a.food = 15;
+    KN.launchExpedition(a, 'factory', ['h1'], 'sneak');
+    KN.startNight(a);
+    const ra = KN.completeNight(a).expedition;
+    if (ra.outcome === 'success') sneakSuccess++;
+    outcomes.sneak[ra.outcome]++;
+    if (ra.planId !== 'sneak' || !(ra.text || '').includes('厂房外墙') || !(ra.text || '').includes(ra.planEvent)) planTextOk = false;
+    if (ra.outcome === 'success' && (ra.food !== 6 || ra.gold !== 30 || ra.ammo !== 8)) sneakRewardsOk = false;
+    if (ra.outcome === 'partial' && (ra.food !== 3 || ra.gold !== 14 || ra.ammo !== 4)) sneakRewardsOk = false;
+    if (ra.outcome === 'danger') {
+      if (ra.food !== 0 || ra.gold !== 0 || ra.ammo !== 0) sneakRewardsOk = false;
+      if (!(ra.text || '').includes('撞上了除伪部队的驻厂巡逻队')) threatOk = false;
+    }
+    if (ra.injured && ra.injured.length) injuredSeen = true;
+    if (ra.dead && ra.dead.length) deadSeen = true;
+
+    const b = settle(seed + 3000);
+    b.night = 7; b.food = 15;
+    KN.launchExpedition(b, 'factory', ['h1'], 'raid');
+    KN.startNight(b);
+    const ammoBefore = b.ammo;
+    const rb = KN.completeNight(b).expedition;
+    if (rb.outcome === 'success') raidSuccess++;
+    outcomes.raid[rb.outcome]++;
+    if (rb.planId !== 'raid' || !(rb.text || '').includes('冲进厂房车间') || !(rb.text || '').includes(rb.planEvent)) planTextOk = false;
+    if (rb.outcome === 'success' && (rb.food !== 8 || rb.gold !== 42 || rb.ammo !== 11)) raidRewardsOk = false;
+    if (rb.outcome === 'partial' && (rb.food !== 4 || rb.gold !== 20 || rb.ammo !== 6)) raidRewardsOk = false;
+    if (rb.outcome === 'danger') {
+      if (rb.food !== 0 || rb.gold !== 0 || rb.ammo !== 0) raidRewardsOk = false;
+      if (!(rb.text || '').includes('撞上了除伪部队的驻厂巡逻队')) threatOk = false;
+    }
+    if (b.ammo !== ammoBefore + rb.ammo) ammoOk = false;
+    if (rb.injured && rb.injured.length) injuredSeen = true;
+    if (rb.dead && rb.dead.length) deadSeen = true;
+  }
+  assert(sneakSuccess > raidSuccess, '城郊厂房绕后摸仓库成功率高于闯进守卫区', `${sneakSuccess} vs ${raidSuccess}`);
+  for (const k of ['sneak', 'raid']) {
+    assert(outcomes[k].success > 0 && outcomes[k].partial > 0 && outcomes[k].danger > 0, `城郊厂房 ${k} 三档结果均可出现`, JSON.stringify(outcomes[k]));
+  }
+  assert(sneakRewardsOk && raidRewardsOk, '城郊厂房三档奖励与路线倍率结算正确');
+  assert(threatOk, '城郊厂房危险结果使用专属威胁文本');
+  assert(planTextOk, '城郊厂房结果保留路线事件文本与路线名');
+  assert(ammoOk, '城郊厂房探索返回的弹药计入 st.ammo');
+  assert(injuredSeen && deadSeen, '城郊厂房受伤与死亡分支在多种子下均可出现');
 }
 
 if (bad) {

@@ -202,6 +202,56 @@ function check(name, cond, extra) {
     if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-403-result.png', Buffer.from(r.result.data, 'base64'));
   });
 
+  /* 城郊厂房：第 8 夜解锁、两条路线、强攻倍率与专属威胁 */
+  await saveState(`(()=>{
+    const s = KN.createRun(882208);
+    s.phase='settle'; s.night=7; s.gold=100; s.food=15;
+    s.house.humans = [
+      { id:'h1', name:'室友·小周', tag:'本屋住户', assignment:'idle', level:1, profession:'住户', trait:'熟悉屋况', room:'main', floor:1 },
+      { id:'h2', name:'投奔者·阿岚', tag:'投奔者', assignment:'idle', level:1, profession:'护理', trait:'勤快', room:'common', floor:1 }
+    ];
+    s.settle = { night:7, sheltered:0, killed:0, wrong:0, gold:10, killGold:0, jobGold:0, jobFood:0, yields:[], food:-2, foodLeft:15, humans:2, imps:0, correctRate:1, events:[], battle:null, expedition:null, entity:null, killBoard:null, nightLoss:0, over:null };
+    return s;
+  })()`);
+  check('第 8 夜前城郊厂房在地图列表可选', await js(`(()=>{ const b=document.querySelector('[data-exp-map="factory"]'); return !!b && !b.disabled; })()`) === true);
+  await js(`document.querySelector('[data-exp-map="factory"]').click()`);
+  await sleep(200);
+  const factoryPanel = await txt('#dawn-expedition');
+  check('选择城郊厂房后显示打包物资/军械据点和两条路线', factoryPanel.includes('城郊厂房') && factoryPanel.includes('仓库和临时据点') && factoryPanel.includes('绕后摸仓库') && factoryPanel.includes('闯进守卫区') && factoryPanel.includes('5 食物'));
+  check('城郊厂房默认绕后摸仓库并展示路线事件预告', await js(`document.querySelector('[data-exp-plan="sneak"]').classList.contains('active') && document.querySelector('#dawn-expedition').textContent.includes('厂房外墙')`) === true);
+  check('城郊厂房展示第 343 章来源与改编说明', factoryPanel.includes('第 343 章') && factoryPanel.includes('战俘支线暂不展开') && factoryPanel.includes('平衡改编'));
+  await js(`document.querySelector('[data-exp-plan="raid"]').click()`);
+  await sleep(200);
+  check('切换闯进守卫区后路线事件与提示更新', await js(`document.querySelector('[data-exp-plan="raid"]').classList.contains('active') && document.querySelector('#dawn-expedition').textContent.includes('冲进厂房车间') && document.querySelector('#dawn-expedition').textContent.includes('引来了驻厂巡逻队')`) === true);
+  await js(`document.querySelector('[data-exp-member="h1"]').click(); document.querySelector('[data-exp-member="h2"]').click()`);
+  await sleep(150);
+  check('城郊厂房可同时选择两名队员并激活出发', await js(`document.querySelector('[data-exp-member="h1"]').classList.contains('active') && document.querySelector('[data-exp-member="h2"]').classList.contains('active') && !document.querySelector('[data-exp-launch]').disabled && document.querySelector('[data-exp-launch]').textContent.includes('派队出发')`) === true);
+  await send('Page.captureScreenshot', { format: 'png' }).then(r => {
+    if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-factory-plan.png', Buffer.from(r.result.data, 'base64'));
+  });
+  await js(`document.querySelector('[data-exp-launch]').click()`);
+  await sleep(400);
+  const factoryLaunch = await js(`(()=>{ const s = JSON.parse(localStorage.getItem('knocknight.save.v1')); return { food:s.food, map:s.expedition && s.expedition.mapId, plan:s.expedition && s.expedition.planId, planName:s.expedition && s.expedition.planName, members:s.expedition && s.expedition.memberIds }; })()`);
+  check('城郊厂房出发扣 5 食物并保存强攻路线与两名队员', factoryLaunch.food === 10 && factoryLaunch.map === 'factory' && factoryLaunch.plan === 'raid' && factoryLaunch.planName === '闯进守卫区' && factoryLaunch.members.length === 2, JSON.stringify(factoryLaunch));
+  check('城郊厂房出发后显示探索中与路线', (await txt('#dawn-expedition')).includes('城郊厂房') && (await txt('#dawn-expedition')).includes('路线：闯进守卫区') && (await txt('#dawn-expedition')).includes('探索中'));
+  await send('Page.captureScreenshot', { format: 'png' }).then(r => {
+    if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-factory-active.png', Buffer.from(r.result.data, 'base64'));
+  });
+
+  await saveState(`(()=>{
+    const s = KN.createRun(882209);
+    s.phase='settle'; s.night=8; s.gold=130; s.food=20;
+    s.settle = { night:8, sheltered:0, killed:0, wrong:0, gold:12, killGold:0, jobGold:0, jobFood:0, yields:[], food:-2, foodLeft:20, humans:2, imps:0, correctRate:1, events:[], battle:null, expedition:{ mapId:'factory', mapName:'城郊厂房', outcome:'success', title:'满载而归', text:'你们趁换岗冲进厂房车间，撬开军械箱的动静很快引来了驻厂巡逻队。 探索队从城郊厂房带回了 8 份食物和 42 金币，还有 11 发弹药。他们没敢多留。', food:8, gold:42, ammo:11, planId:'raid', planName:'闯进守卫区', planEvent:'你们趁换岗冲进厂房车间，撬开军械箱的动静很快引来了驻厂巡逻队。', injured:[], dead:[], members:['室友·小周','投奔者·阿岚'] }, entity:null, killBoard:null, nightLoss:0, over:null };
+    s.lastExpedition = s.settle.expedition;
+    return s;
+  })()`);
+  const factoryResult = await js(`(document.querySelector('#dawn-expedition .exp-result')||{}).innerText || ''`);
+  check('城郊厂房结果卡展示地图、路线与事件文本', factoryResult.includes('城郊厂房') && factoryResult.includes('闯进守卫区') && factoryResult.includes('冲进厂房车间'));
+  check('城郊厂房结果卡展示强攻倍率后的食物/金币/弹药收益', factoryResult.includes('食物 +8') && factoryResult.includes('金币 +42') && factoryResult.includes('弹药 +11'));
+  await send('Page.captureScreenshot', { format: 'png' }).then(r => {
+    if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-factory-result.png', Buffer.from(r.result.data, 'base64'));
+  });
+
   /* 结算结果展示 */
   await saveState(`(()=>{
     const s = KN.createRun(882202);
