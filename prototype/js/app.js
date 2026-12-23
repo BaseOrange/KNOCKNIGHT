@@ -122,6 +122,7 @@
     renderResidents();
     renderOfficialRaid();
     renderResistance();
+    renderCommune();
   }
 
   /* --------------------------------------------------------- 屋里的人 */
@@ -594,6 +595,14 @@
         rows.push(['夜间毒素', `${settle.rooms.toxin.affected} 人沉睡`, 'neg']);
       }
     }
+    if (settle.commune) {
+      const cd = settle.commune.delta || {};
+      const parts = [];
+      if (cd.gold) parts.push(`金币 +${cd.gold}`);
+      if (cd.food) parts.push(`食物 +${cd.food}`);
+      if (cd.reputation) parts.push(`声望 +${cd.reputation}`);
+      rows.push(['燧明公社', `${settle.commune.label || '公社供给'}${parts.length ? ' · ' + parts.join(' · ') : ''}`, 'pos']);
+    }
     if (settle.entity) {
       rows.push([
         '屋内清查',
@@ -681,6 +690,7 @@
     renderOwnerGroup();
     renderOfficialRaid();
     renderResistance();
+    renderCommune();
     el('next-night-no').textContent = st.night + 1;
     el('btn-next-night').textContent = '进入第 ' + (st.night + 1) + ' 夜';
   }
@@ -972,6 +982,63 @@
     renderShop();
     renderOwnerGroup();
     renderResistance();
+    save();
+  }
+
+  /* ------------------------------------------------------- M7 燧明公社 */
+  function renderCommune() {
+    const wrap = el('dawn-commune');
+    if (!wrap || !st || !KN.communeInfo) return;
+    const info = KN.communeInfo(st);
+    if (!info) { wrap.innerHTML = ''; return; }
+    const options = (info.options || []).map(o => `
+      <div class="raid-option">
+        <button class="raid-act${o.danger ? ' danger' : ''}" data-com-act="${esc(o.id)}"${o.disabled ? ' disabled title="' + esc(o.reason || '') + '"' : ''}>${esc(o.label || o.id)}</button>
+        <small>${esc(o.hint || '')}${o.disabled && o.reason ? ' · ' + esc(o.reason) : ''}</small>
+      </div>`).join('');
+    let body = '';
+    if (options) body = `<div class="raid-options">${options}</div>`;
+    if (info.fateSummary) {
+      body += `<div class="commune-fate">
+        <span>${esc(info.fateSummary.label || '公社路线')}</span>
+        <b>${esc(info.fateSummary.effectText || '')}</b>
+        <small>${esc(info.fateSummary.text || '')}</small>
+      </div>`;
+    }
+    const hist = [];
+    if (info.foundingSummary) {
+      hist.push(`<p><b>挂牌：</b>${esc(info.foundingSummary.label || '')}${info.foundingSummary.deltaText && info.foundingSummary.deltaText !== '无属性变化' ? `（${esc(info.foundingSummary.deltaText)}）` : ''}</p>`);
+    }
+    if (info.followupSummary) {
+      hist.push(`<p><b>章程：</b>${esc(info.followupSummary.label || '')}${info.followupSummary.deltaText && info.followupSummary.deltaText !== '无属性变化' ? `（${esc(info.followupSummary.deltaText)}）` : ''}</p>`);
+    }
+    if (hist.length) body += `<div class="commune-history">${hist.join('')}</div>`;
+    wrap.innerHTML = `<div class="raid-head">
+        <div><span class="raid-kicker">${esc(info.speaker || '燧明公社')} · 势力事件</span><h3>${esc(info.title || '燧明幸存者公社')}</h3></div>
+        <span class="raid-tag ${info.active ? '' : 'done'}">${esc(info.statusText || '')}</span>
+      </div>
+      <p class="raid-intro">${esc(info.intro || '')}</p>
+      <p class="raid-detail">${esc(info.detail || '')}</p>
+      ${body}
+      <p class="raid-note">${esc(info.note || '')}</p>`;
+  }
+
+  function onCommuneAct(actionId) {
+    if (!st || !KN.communeAct) return;
+    const r = KN.communeAct(st, actionId);
+    if (!r || !r.ok) {
+      if (r && r.reason) toast(r.reason);
+      return;
+    }
+    const suffix = r.deltaText && r.deltaText !== '无属性变化' ? `（${r.deltaText}）` : '';
+    toast((r.text || '已处理') + suffix, 3200);
+    SFX.play('click', 560);
+    renderHUD();
+    renderShop();
+    renderOwnerGroup();
+    renderResistance();
+    renderCommune();
+    syncDawnRaidRows();
     save();
   }
 
@@ -1663,6 +1730,12 @@
     if (resWrap) resWrap.addEventListener('click', e => {
       const actBtn = e.target.closest('[data-res-act]');
       if (actBtn && !actBtn.disabled) onResistanceAct(actBtn.dataset.resAct);
+    });
+
+    const comWrap = el('dawn-commune');
+    if (comWrap) comWrap.addEventListener('click', e => {
+      const actBtn = e.target.closest('[data-com-act]');
+      if (actBtn && !actBtn.disabled) onCommuneAct(actBtn.dataset.comAct);
     });
 
     el('btn-mute').addEventListener('click', () => {

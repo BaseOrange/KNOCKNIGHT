@@ -59,6 +59,10 @@
     channel: '9527', contactNight: 9, convoyNight: 12, radioCost: 60, radioAlertBonus: 1,
     contact: {}, contactActions: {}, radio: {}, convoy: {}, convoyActions: {}
   };
+  const COMMUNE = D.COMMUNE || {
+    name: '燧明幸存者公社', foundingNight: 10, followupNight: 13,
+    founding: {}, foundingActions: {}, followup: {}, followupActions: {}, fates: {}
+  };
 
   /* ------------------------------------------------------------------ 随机 */
   function rnd(st) {
@@ -677,6 +681,7 @@
       nightCfg: null, broadcast: null, killBoard: null,
       ownerGroup: blankOwnerGroup(),
       resistance: blankResistance(),
+      commune: blankCommune(),
       paleMan: null,
       entity: null,
       visitors: [], vi: 0,
@@ -1302,6 +1307,162 @@
     return { ok: false, reason: '没有这个选择' };
   }
 
+  /* ------------------------------------------------------- M7 燧明公社 */
+  function blankCommune() {
+    return { path: '', founding: null, followup: null, fate: '', log: [], lastEffectNight: 0 };
+  }
+
+  function ensureCommune(st) {
+    if (!st) return null;
+    if (!st.commune || typeof st.commune !== 'object') st.commune = blankCommune();
+    const c = st.commune;
+    if (!Array.isArray(c.log)) c.log = [];
+    if (typeof c.path !== 'string') c.path = '';
+    if (typeof c.fate !== 'string') c.fate = '';
+    if (c.founding === undefined) c.founding = null;
+    if (c.followup === undefined) c.followup = null;
+    if (c.lastEffectNight == null) c.lastEffectNight = 0;
+    return c;
+  }
+
+  function communeInfo(st) {
+    if (!st || st.phase !== 'settle' || st.over) return null;
+    const c = ensureCommune(st);
+    const foundingNight = COMMUNE.foundingNight || 10;
+    const followupNight = COMMUNE.followupNight || 13;
+    if (st.night < foundingNight) return null;
+    const mkOptions = (actions) => Object.keys(actions || {}).map(id => {
+      const a = actions[id] || {};
+      return { id, label: a.label || id, hint: a.hint || '', danger: id === 'decline' };
+    });
+    if (!(c.founding && c.founding.resolved)) {
+      const ev = COMMUNE.founding || {};
+      return {
+        mode: 'founding', active: true, statusText: '待表态',
+        title: ev.title || '燧明公社 · 定名',
+        speaker: ev.speaker || '赵斧烛 / 李凡',
+        intro: ev.intro || '', detail: ev.detail || '', note: ev.note || COMMUNE.note || '',
+        options: mkOptions(COMMUNE.foundingActions)
+      };
+    }
+    if (c.path === 'decline') {
+      return {
+        mode: 'status', active: false, statusText: '未挂牌', path: 'decline',
+        title: '404 · 未挂牌', speaker: '404',
+        intro: c.founding.text || '那块写着“燧明”的木牌没有挂出去。',
+        detail: '走廊里很快恢复了安静。这里还是 404，不参与任何公社事务。',
+        note: COMMUNE.note || '', options: []
+      };
+    }
+    if (st.night >= followupNight && !(c.followup && c.followup.resolved)) {
+      const ev = (COMMUNE.followup && COMMUNE.followup[c.path]) || COMMUNE.followup || {};
+      return {
+        mode: 'followup', active: true, statusText: '待定章程', path: c.path,
+        title: ev.title || '燧明公社 · 第一次议事',
+        speaker: ev.speaker || '燧明公社',
+        intro: ev.intro || '', detail: ev.detail || '', note: ev.note || COMMUNE.note || '',
+        options: mkOptions(COMMUNE.followupActions)
+      };
+    }
+    const fate = (COMMUNE.fates || {})[c.fate];
+    const pendingFollowup = !(c.followup && c.followup.resolved);
+    let detail = '';
+    if (pendingFollowup) {
+      detail = c.path === 'vassal'
+        ? `404 已经摆出宗主的架子。下一步要等到第 ${followupNight} 夜后的晨间，刘峰和田顾晨会带着账本上门。`
+        : `“燧明”的旗号挂了出去。下一步要等到第 ${followupNight} 夜后的晨间，第一批来议事的房主会敲门。`;
+    } else if (fate) {
+      detail = fate.text || '';
+    }
+    return {
+      mode: 'status', active: false,
+      statusText: fate ? fate.label : (pendingFollowup ? '已挂牌' : '已结社'),
+      path: c.path, fate: c.fate || '',
+      title: pendingFollowup ? '燧明公社 · 挂牌之后' : `燧明公社 · ${fate ? fate.label : '现状'}`,
+      speaker: pendingFollowup ? '404' : '燧明公社',
+      intro: c.founding ? (c.founding.text || '') : '',
+      detail,
+      note: COMMUNE.note || '',
+      fateSummary: fate
+        ? { id: c.fate, label: fate.label, effectText: fate.effectText || '', text: fate.text || '' }
+        : null,
+      foundingSummary: c.founding
+        ? { label: c.founding.label || '', text: c.founding.text || '', deltaText: c.founding.deltaText || '' }
+        : null,
+      followupSummary: c.followup
+        ? { label: c.followup.label || '', text: c.followup.text || '', deltaText: c.followup.deltaText || '' }
+        : null,
+      options: []
+    };
+  }
+
+  function communeAct(st, actionId) {
+    if (!st) return { ok: false, reason: '没有存档' };
+    if (st.phase !== 'settle') return { ok: false, reason: '燧明公社事务要在天亮后的晨间处理' };
+    if (st.over) return { ok: false, reason: '这一局已经结束' };
+    const info = communeInfo(st);
+    if (!info) return { ok: false, reason: '现在没有燧明公社事务' };
+    if (info.mode !== 'founding' && info.mode !== 'followup') return { ok: false, reason: '这次公社事务已经处理过了' };
+    const c = ensureCommune(st);
+    const before = { gold: st.gold, food: st.food, reputation: st.reputation };
+    const deltaOf = () => ({
+      gold: st.gold - before.gold,
+      food: st.food - before.food,
+      reputation: st.reputation - before.reputation
+    });
+    const apply = (def) => {
+      if (def.gold) st.gold += def.gold;
+      if (def.food) st.food += def.food;
+      if (def.rep) st.reputation = clamp(st.reputation + def.rep, 0, 100);
+    };
+    if (info.mode === 'founding') {
+      const def = (COMMUNE.foundingActions || {})[actionId];
+      if (!def) return { ok: false, reason: '没有这个选择' };
+      apply(def);
+      c.path = def.path || actionId;
+      if (c.path === 'decline') c.fate = 'none';
+      const delta = deltaOf();
+      const deltaText = resistanceDeltaText(delta);
+      c.founding = {
+        resolved: true, night: st.night, action: actionId, label: def.label || actionId,
+        text: def.text || '', delta, deltaText, path: c.path
+      };
+      c.log.push({ night: st.night, mode: 'founding', action: actionId, path: c.path, delta: Object.assign({}, delta) });
+      track(st, 'commune_founding', { action: actionId, path: c.path, delta: Object.assign({}, delta) });
+      return { ok: true, mode: 'founding', action: actionId, label: def.label || actionId, text: def.text || '', delta, deltaText, path: c.path };
+    }
+    const def = (COMMUNE.followupActions || {})[actionId];
+    if (!def) return { ok: false, reason: '没有这个选择' };
+    apply(def);
+    c.fate = def.fate || actionId;
+    const delta = deltaOf();
+    const deltaText = resistanceDeltaText(delta);
+    c.followup = {
+      resolved: true, night: st.night, action: actionId, label: def.label || actionId,
+      text: def.text || '', fate: c.fate, delta, deltaText
+    };
+    c.log.push({ night: st.night, mode: 'followup', action: actionId, fate: c.fate, delta: Object.assign({}, delta) });
+    track(st, 'commune_followup', { action: actionId, fate: c.fate, delta: Object.assign({}, delta) });
+    return { ok: true, mode: 'followup', action: actionId, label: def.label || actionId, text: def.text || '', fate: c.fate, delta, deltaText };
+  }
+
+  function communeDawnEffect(st) {
+    if (!st || st.over) return null;
+    const c = ensureCommune(st);
+    if (!c.followup || !c.followup.resolved) return null;
+    const fate = (COMMUNE.fates || {})[c.fate];
+    if (!fate || c.lastEffectNight === st.night) return null;
+    c.lastEffectNight = st.night;
+    const delta = { gold: fate.gold || 0, food: fate.food || 0, reputation: fate.rep || 0 };
+    if (delta.gold) st.gold += delta.gold;
+    if (delta.food) st.food += delta.food;
+    if (delta.reputation) st.reputation = clamp(st.reputation + delta.reputation, 0, 100);
+    return {
+      fate: c.fate, label: fate.label || '', effectText: fate.effectText || '',
+      text: fate.morningText || '', delta, deltaText: resistanceDeltaText(delta)
+    };
+  }
+
   /* -------------------------------------------------------------- 造访客 */
   const SHE_TAGS = ['schoolgirl', 'nurse', 'cook', 'couple'];
 
@@ -1528,6 +1689,7 @@
   /* -------------------------------------------------------------- 开始夜晚 */
   function startNight(st) {
     ensureDefense(st);
+    ensureCommune(st);
     const og = ensureOwnerGroup(st);
     const groupIntel = Math.min(GROUP.intelCap || 2, og.intel || 0);
     if (groupIntel > 0) og.intel = Math.max(0, (og.intel || 0) - groupIntel);
@@ -3008,6 +3170,14 @@
       over: st.over,
       killBoard
     };
+    ensureCommune(st);
+    const communeDawn = communeDawnEffect(st);
+    if (communeDawn) {
+      if (communeDawn.delta.gold) settle.gold += communeDawn.delta.gold;
+      if (communeDawn.delta.food) settle.foodLeft = st.food;
+      settle.commune = communeDawn;
+      events.push({ type: 'uneasy', id: 'commune_effect', text: communeDawn.text });
+    }
     st.settle = settle;
     settle.starving = st.food < 0;
 
@@ -3205,6 +3375,7 @@
     ensureOwnerGroup, groupOpen, advanceOwnerGroup, ownerGroupInfo, ownerGroupAct,
     ensureOfficialRaid, officialRaidInfo, officialRaidAct,
     ensureResistance, resistanceInfo, resistanceAct,
+    ensureCommune, communeInfo, communeAct, communeDawnEffect,
     turretLevel, turretTotalAmmo, addTurretAmmo, combatBonus, resolveDefense,
     searchlightActive, turretUpgradeInfo,
     expeditionInfo, launchExpedition, resolveExpedition,
