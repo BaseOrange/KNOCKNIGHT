@@ -355,6 +355,94 @@ function settle(seed) {
   assert(injuredSeen && deadSeen, '城郊厂房受伤与死亡分支在多种子下均可出现');
 }
 
+/* ---------- M6 第五切片：畸变区域 ---------- */
+{
+  const maps = KN.D.EXPLORATION.maps;
+  const anomaly = maps.find(m => m.id === 'anomaly');
+  assert(anomaly && anomaly.name === '畸变区域', '探索地图包含畸变区域');
+  assert(anomaly.unlockNight === 10 && anomaly.costFood === 6 && anomaly.minTeam === 1 && anomaly.maxTeam === 2, '畸变区域第 10 夜解锁、消耗 6 食物、1-2 人');
+  assert(anomaly.success.food === 4 && anomaly.success.gold === 36 && anomaly.success.ammo === 10, '畸变区域成功档含食物/金币/弹药');
+  assert(anomaly.partial.food === 2 && anomaly.partial.gold === 16 && anomaly.partial.ammo === 4, '畸变区域部分成功档含食物/金币/弹药');
+  assert(anomaly.danger.food === 0 && anomaly.danger.gold === 0 && anomaly.danger.ammo === 0, '畸变区域危险档无收获');
+  assert(anomaly.threat === '流沙里的沙虫', '畸变区域配置专属威胁文本');
+  assert(Array.isArray(anomaly.plans) && anomaly.plans.some(p => p.id === 'marker') && anomaly.plans.some(p => p.id === 'storm'), '畸变区域包含沿标记探路与强穿沙暴两条路线');
+  assert((anomaly.note || '').includes('第 505') && (anomaly.note || '').includes('511') && (anomaly.note || '').includes('平衡改编'), '畸变区域标注原著来源与改编说明');
+
+  const st = settle(12001);
+  st.night = 8;
+  const early = KN.launchExpedition(st, 'anomaly', ['h1']);
+  assert(!early.ok && /第 10 夜/.test(early.reason) && st.food === 10, '畸变区域未解锁时不能出发且不扣食物');
+  st.night = 9;
+  const badPlan = KN.launchExpedition(st, 'anomaly', ['h1'], 'no-such-route');
+  assert(!badPlan.ok && /路线/.test(badPlan.reason) && st.food === 10, '畸变区域非法路线不扣食物');
+  const ok = KN.launchExpedition(st, 'anomaly', ['h1']);
+  assert(ok.ok && st.food === 4, '畸变区域出发扣除 6 食物');
+  assert(st.expedition && st.expedition.planId === 'marker' && st.expedition.planName === '沿标记探路', '未指定路线时默认沿标记探路');
+
+  const st3 = settle(12002);
+  st3.night = 9;
+  st3.food = 15;
+  st3.house.humans.push({ id: 'h2', name: '测试甲', assignment: 'idle' }, { id: 'h3', name: '测试乙', assignment: 'idle' });
+  const tooMany = KN.launchExpedition(st3, 'anomaly', ['h1', 'h2', 'h3']);
+  assert(!tooMany.ok && /最多派 2 名/.test(tooMany.reason) && st3.food === 15, '畸变区域最多派 2 人且超员不扣食物');
+
+  const stormLaunch = settle(12003);
+  stormLaunch.night = 9;
+  stormLaunch.food = 15;
+  const stormOk = KN.launchExpedition(stormLaunch, 'anomaly', ['h1'], 'storm');
+  assert(stormOk.ok && stormLaunch.expedition.planId === 'storm' && stormLaunch.expedition.planName === '强穿沙暴', '畸变区域可选择强穿沙暴');
+}
+
+/* ---------- 畸变区域路线影响成功率、倍率、威胁与死亡分支 ---------- */
+{
+  let markerSuccess = 0, stormSuccess = 0;
+  const outcomes = { marker: { success: 0, partial: 0, danger: 0 }, storm: { success: 0, partial: 0, danger: 0 } };
+  let markerRewardsOk = true, stormRewardsOk = true, threatOk = true, planTextOk = true, ammoOk = true;
+  let injuredSeen = false, deadSeen = false;
+  for (let seed = 1; seed <= 300; seed++) {
+    const a = settle(seed + 4000);
+    a.night = 9; a.food = 15;
+    KN.launchExpedition(a, 'anomaly', ['h1'], 'marker');
+    KN.startNight(a);
+    const ra = KN.completeNight(a).expedition;
+    if (ra.outcome === 'success') markerSuccess++;
+    outcomes.marker[ra.outcome]++;
+    if (ra.planId !== 'marker' || !(ra.text || '').includes('尖刀排留下的标记') || !(ra.text || '').includes(ra.planEvent)) planTextOk = false;
+    if (ra.outcome === 'success' && (ra.food !== 4 || ra.gold !== 36 || ra.ammo !== 10)) markerRewardsOk = false;
+    if (ra.outcome === 'partial' && (ra.food !== 2 || ra.gold !== 16 || ra.ammo !== 4)) markerRewardsOk = false;
+    if (ra.outcome === 'danger' && (ra.food !== 0 || ra.gold !== 0 || ra.ammo !== 0)) markerRewardsOk = false;
+    if (ra.outcome === 'danger' && !(ra.text || '').includes('撞上了流沙里的沙虫')) threatOk = false;
+    if (ra.injured && ra.injured.length) injuredSeen = true;
+    if (ra.dead && ra.dead.length) deadSeen = true;
+
+    const b = settle(seed + 4000);
+    b.night = 9; b.food = 15;
+    KN.launchExpedition(b, 'anomaly', ['h1'], 'storm');
+    KN.startNight(b);
+    const ammoBefore = b.ammo;
+    const rb = KN.completeNight(b).expedition;
+    if (rb.outcome === 'success') stormSuccess++;
+    outcomes.storm[rb.outcome]++;
+    if (rb.planId !== 'storm' || !(rb.text || '').includes('一条沙虫破沙而出') || !(rb.text || '').includes(rb.planEvent)) planTextOk = false;
+    if (rb.outcome === 'success' && (rb.food !== 6 || rb.gold !== 52 || rb.ammo !== 15)) stormRewardsOk = false;
+    if (rb.outcome === 'partial' && (rb.food !== 3 || rb.gold !== 23 || rb.ammo !== 6)) stormRewardsOk = false;
+    if (rb.outcome === 'danger' && (rb.food !== 0 || rb.gold !== 0 || rb.ammo !== 0)) stormRewardsOk = false;
+    if (rb.outcome === 'danger' && !(rb.text || '').includes('撞上了流沙里的沙虫')) threatOk = false;
+    if (b.ammo !== ammoBefore + rb.ammo) ammoOk = false;
+    if (rb.injured && rb.injured.length) injuredSeen = true;
+    if (rb.dead && rb.dead.length) deadSeen = true;
+  }
+  assert(markerSuccess > stormSuccess, '畸变区域沿标记探路成功率高于强穿沙暴', `${markerSuccess} vs ${stormSuccess}`);
+  for (const k of ['marker', 'storm']) {
+    assert(outcomes[k].success > 0 && outcomes[k].partial > 0 && outcomes[k].danger > 0, `畸变区域 ${k} 三档结果均可出现`, JSON.stringify(outcomes[k]));
+  }
+  assert(markerRewardsOk && stormRewardsOk, '畸变区域三档奖励与路线倍率结算正确');
+  assert(threatOk, '畸变区域危险结果使用专属威胁文本');
+  assert(planTextOk, '畸变区域结果保留路线事件文本与路线名');
+  assert(ammoOk, '畸变区域探索返回的弹药计入 st.ammo');
+  assert(injuredSeen && deadSeen, '畸变区域受伤与死亡分支在多种子下均可出现');
+}
+
 if (bad) {
   console.log(`\nEXPEDITION: ${bad} FAILED`);
   process.exit(1);

@@ -252,6 +252,56 @@ function check(name, cond, extra) {
     if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-factory-result.png', Buffer.from(r.result.data, 'base64'));
   });
 
+  /* 畸变区域：第 10 夜解锁、两条路线、强穿沙暴倍率与沙虫威胁 */
+  await saveState(`(()=>{
+    const s = KN.createRun(882210);
+    s.phase='settle'; s.night=9; s.gold=200; s.food=20;
+    s.house.humans = [
+      { id:'h1', name:'室友·小周', tag:'本屋住户', assignment:'idle', level:1, profession:'住户', trait:'熟悉屋况', room:'main', floor:1 },
+      { id:'h2', name:'投奔者·阿岚', tag:'投奔者', assignment:'idle', level:1, profession:'护理', trait:'勤快', room:'common', floor:1 }
+    ];
+    s.settle = { night:9, sheltered:0, killed:0, wrong:0, gold:10, killGold:0, jobGold:0, jobFood:0, yields:[], food:-2, foodLeft:20, humans:2, imps:0, correctRate:1, events:[], battle:null, expedition:null, entity:null, killBoard:null, nightLoss:0, over:null };
+    return s;
+  })()`);
+  check('第 10 夜前畸变区域在地图列表可选', await js(`(()=>{ const b=document.querySelector('[data-exp-map="anomaly"]'); return !!b && !b.disabled; })()`) === true);
+  await js(`document.querySelector('[data-exp-map="anomaly"]').click()`);
+  await sleep(200);
+  const anomalyPanel = await txt('#dawn-expedition');
+  check('选择畸变区域后显示流沙/沙虫描述与两条路线', anomalyPanel.includes('畸变区域') && anomalyPanel.includes('沙尘暴') && anomalyPanel.includes('流沙') && anomalyPanel.includes('沿标记探路') && anomalyPanel.includes('强穿沙暴') && anomalyPanel.includes('6 食物'));
+  check('畸变区域默认沿标记探路并展示路线事件预告', await js(`document.querySelector('[data-exp-plan="marker"]').classList.contains('active') && document.querySelector('#dawn-expedition').textContent.includes('尖刀排留下的标记')`) === true);
+  check('畸变区域展示第 505/511 章来源与改编说明', anomalyPanel.includes('第 505') && anomalyPanel.includes('511') && anomalyPanel.includes('平衡改编'));
+  await js(`document.querySelector('[data-exp-plan="storm"]').click()`);
+  await sleep(200);
+  check('切换强穿沙暴后路线事件与提示更新', await js(`document.querySelector('[data-exp-plan="storm"]').classList.contains('active') && document.querySelector('#dawn-expedition').textContent.includes('沙虫破沙而出') && document.querySelector('#dawn-expedition').textContent.includes('未探明的三分之一')`) === true);
+  await js(`document.querySelector('[data-exp-member="h1"]').click(); document.querySelector('[data-exp-member="h2"]').click()`);
+  await sleep(150);
+  check('畸变区域可同时选择两名队员并激活出发', await js(`document.querySelector('[data-exp-member="h1"]').classList.contains('active') && document.querySelector('[data-exp-member="h2"]').classList.contains('active') && !document.querySelector('[data-exp-launch]').disabled && document.querySelector('[data-exp-launch]').textContent.includes('派队出发')`) === true);
+  await send('Page.captureScreenshot', { format: 'png' }).then(r => {
+    if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-anomaly-plan.png', Buffer.from(r.result.data, 'base64'));
+  });
+  await js(`document.querySelector('[data-exp-launch]').click()`);
+  await sleep(400);
+  const anomalyLaunch = await js(`(()=>{ const s = JSON.parse(localStorage.getItem('knocknight.save.v1')); return { food:s.food, map:s.expedition && s.expedition.mapId, plan:s.expedition && s.expedition.planId, planName:s.expedition && s.expedition.planName, members:s.expedition && s.expedition.memberIds }; })()`);
+  check('畸变区域出发扣 6 食物并保存强穿沙暴路线与两名队员', anomalyLaunch.food === 14 && anomalyLaunch.map === 'anomaly' && anomalyLaunch.plan === 'storm' && anomalyLaunch.planName === '强穿沙暴' && anomalyLaunch.members.length === 2, JSON.stringify(anomalyLaunch));
+  check('畸变区域出发后显示探索中与路线', (await txt('#dawn-expedition')).includes('畸变区域') && (await txt('#dawn-expedition')).includes('路线：强穿沙暴') && (await txt('#dawn-expedition')).includes('探索中'));
+  await send('Page.captureScreenshot', { format: 'png' }).then(r => {
+    if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-anomaly-active.png', Buffer.from(r.result.data, 'base64'));
+  });
+
+  await saveState(`(()=>{
+    const s = KN.createRun(882211);
+    s.phase='settle'; s.night=10; s.gold=240; s.food=20;
+    s.settle = { night:10, sheltered:0, killed:0, wrong:0, gold:12, killGold:0, jobGold:0, jobFood:0, yields:[], food:-2, foodLeft:20, humans:2, imps:0, correctRate:1, events:[], battle:null, expedition:{ mapId:'anomaly', mapName:'畸变区域', outcome:'success', title:'满载而归', text:'你们顶着沙暴闯进未探明的区域，脚下的沙地突然鼓起，一条沙虫破沙而出。 探索队从畸变区域带回了 6 份食物和 52 金币，还有 15 发弹药。他们没敢多留。', food:6, gold:52, ammo:15, planId:'storm', planName:'强穿沙暴', planEvent:'你们顶着沙暴闯进未探明的区域，脚下的沙地突然鼓起，一条沙虫破沙而出。', injured:[], dead:[], members:['室友·小周','投奔者·阿岚'] }, entity:null, killBoard:null, nightLoss:0, over:null };
+    s.lastExpedition = s.settle.expedition;
+    return s;
+  })()`);
+  const anomalyResult = await js(`(document.querySelector('#dawn-expedition .exp-result')||{}).innerText || ''`);
+  check('畸变区域结果卡展示地图、路线与事件文本', anomalyResult.includes('畸变区域') && anomalyResult.includes('强穿沙暴') && anomalyResult.includes('一条沙虫破沙而出'));
+  check('畸变区域结果卡展示强穿沙暴倍率后的食物/金币/弹药收益', anomalyResult.includes('食物 +6') && anomalyResult.includes('金币 +52') && anomalyResult.includes('弹药 +15'));
+  await send('Page.captureScreenshot', { format: 'png' }).then(r => {
+    if (r.result && r.result.data) fs.writeFileSync(OUT + '/m6-anomaly-result.png', Buffer.from(r.result.data, 'base64'));
+  });
+
   /* 结算结果展示 */
   await saveState(`(()=>{
     const s = KN.createRun(882202);
