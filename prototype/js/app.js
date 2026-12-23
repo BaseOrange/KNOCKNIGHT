@@ -123,6 +123,7 @@
     renderOfficialRaid();
     renderResistance();
     renderCommune();
+    renderUnitedFront();
   }
 
   /* --------------------------------------------------------- 屋里的人 */
@@ -691,6 +692,7 @@
     renderOfficialRaid();
     renderResistance();
     renderCommune();
+    renderUnitedFront();
     el('next-night-no').textContent = st.night + 1;
     el('btn-next-night').textContent = '进入第 ' + (st.night + 1) + ' 夜';
   }
@@ -982,6 +984,7 @@
     renderShop();
     renderOwnerGroup();
     renderResistance();
+    renderUnitedFront();
     save();
   }
 
@@ -1038,6 +1041,73 @@
     renderOwnerGroup();
     renderResistance();
     renderCommune();
+    renderUnitedFront();
+    syncDawnRaidRows();
+    save();
+  }
+
+  /* --------------------------------------------------- M7 房主统一阵线 */
+  function renderUnitedFront() {
+    const wrap = el('dawn-united-front');
+    if (!wrap || !st || !KN.unitedFrontInfo) return;
+    const info = KN.unitedFrontInfo(st);
+    if (!info) { wrap.innerHTML = ''; return; }
+    const options = (info.options || []).map(o => `
+      <div class="raid-option">
+        <button class="raid-act${o.danger ? ' danger' : ''}" data-front-act="${esc(o.id)}"${o.disabled ? ' disabled title="' + esc(o.reason || '') + '"' : ''}>${esc(o.label || o.id)}</button>
+        <small>${esc(o.hint || '')}${o.disabled && o.reason ? ' · ' + esc(o.reason) : ''}</small>
+      </div>`).join('');
+    let body = '';
+    if (options) body = `<div class="raid-options">${options}</div>`;
+    if (info.relationSummary) {
+      body += `<div class="front-relation">
+        <span>当前关系</span>
+        <b>${esc(info.relationSummary.label || '')}</b>
+        <small>${esc(info.relationSummary.text || '')}</small>
+      </div>`;
+    }
+    if (info.buff) {
+      body += `<div class="front-buff">
+        <span>平等互助协定</span>
+        <b>下夜初始观察 +${esc(info.alertBonus || 1)} 已就绪</b>
+        <small>下个夜晚开始时消耗，与观察岗、房主群和反抗军情报叠加。</small>
+      </div>`;
+    }
+    const hist = [];
+    if (info.firstSummary) {
+      hist.push(`<p><b>首次来访：</b>${esc(info.firstSummary.label || '')}${info.firstSummary.deltaText && info.firstSummary.deltaText !== '无属性变化' ? `（${esc(info.firstSummary.deltaText)}）` : ''}</p>`);
+    }
+    if (info.secondSummary) {
+      hist.push(`<p><b>第二次会面：</b>${esc(info.secondSummary.label || '')}${info.secondSummary.deltaText && info.secondSummary.deltaText !== '无属性变化' ? `（${esc(info.secondSummary.deltaText)}）` : ''}</p>`);
+    }
+    if (hist.length) body += `<div class="front-history">${hist.join('')}</div>`;
+    wrap.innerHTML = `<div class="raid-head">
+        <div><span class="raid-kicker">${esc(info.speaker || '房主统一阵线')} · 势力事件</span><h3>${esc(info.title || '房主统一阵线')}</h3></div>
+        <span class="raid-tag ${info.active ? '' : 'done'}">${esc(info.statusText || '')}</span>
+      </div>
+      <p class="raid-intro">${esc(info.intro || '')}</p>
+      <p class="raid-detail">${esc(info.detail || '')}</p>
+      ${body}
+      <p class="raid-note">${esc(info.note || '')}</p>`;
+  }
+
+  function onUnitedFrontAct(actionId) {
+    if (!st || !KN.unitedFrontAct) return;
+    const r = KN.unitedFrontAct(st, actionId);
+    if (!r || !r.ok) {
+      if (r && r.reason) toast(r.reason);
+      return;
+    }
+    const suffix = r.deltaText && r.deltaText !== '无属性变化' ? `（${r.deltaText}）` : '';
+    const extra = r.bonusRep ? `，先前拒绝额外 +${r.bonusRep} 声望` : '';
+    toast((r.text || '已处理') + suffix + extra, 3200);
+    SFX.play('click', 560);
+    renderHUD();
+    renderShop();
+    renderOwnerGroup();
+    renderResistance();
+    renderCommune();
+    renderUnitedFront();
     syncDawnRaidRows();
     save();
   }
@@ -1736,6 +1806,12 @@
     if (comWrap) comWrap.addEventListener('click', e => {
       const actBtn = e.target.closest('[data-com-act]');
       if (actBtn && !actBtn.disabled) onCommuneAct(actBtn.dataset.comAct);
+    });
+
+    const frontWrap = el('dawn-united-front');
+    if (frontWrap) frontWrap.addEventListener('click', e => {
+      const actBtn = e.target.closest('[data-front-act]');
+      if (actBtn && !actBtn.disabled) onUnitedFrontAct(actBtn.dataset.frontAct);
     });
 
     el('btn-mute').addEventListener('click', () => {

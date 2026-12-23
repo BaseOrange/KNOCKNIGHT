@@ -851,6 +851,96 @@
     note: '燧明幸存者公社取自第 436–448 章。晨间流程、选项与持续收益为原型平衡改编，不冒充原著数值。'
   };
 
+  /* ---------------------------------------------------------- M7 房主统一阵线
+   * 原著第 431–432 章：房主统一阵线的使者前来外交，邀请 404 加入；
+   * 第 479 章：董昌平代表统一阵线再次来访，提出“平等互助”。
+   * 会面流程、收益与关系数值为原型平衡改编，不冒充原著数值。 */
+  const UNITED_FRONT = {
+    name: '房主统一阵线',
+    firstNight: 15,
+    secondNight: 18,
+    pactAlertBonus: 1,
+    contact: {
+      title: '房主统一阵线 · 使者来访',
+      speaker: '刘畅 / 阵线使者',
+      intro: '天亮后，楼下停着两辆贴了统一标识的面包车。一个衣着整齐的年轻人站在 404 门外，递上一张折得方方正正的名片：“我是房主统一阵线的联络员。我们想和 C 区的房主谈一谈。”',
+      detail: '刘畅把名片翻过来看了看，低声说：“他们已经在附近几个安全屋挂上旗子，说是要联合所有房主。先听听他们想要什么，再决定让不让他们进门。”',
+      note: '原著第 431–432 章：统一阵线派人前来外交，并邀请林川一方加入。这里的流程与数值为平衡改编。'
+    },
+    contactActions: {
+      receive: {
+        label: '让刘畅接待，听听他们怎么说',
+        hint: '声望 +2 · 进入第二次会面',
+        rep: 2,
+        relation: 'contact',
+        text: '刘畅把人请到门口，隔着门链听完对方的来意。统一阵线想要 404 加入他们，至少先保持往来。'
+      },
+      probe: {
+        label: '只谈情报，不承诺任何事',
+        hint: '声望 +1 · 保持距离',
+        rep: 1,
+        relation: 'probe',
+        text: '你没有让人进门，只让刘畅隔门交换了几句各区的情报。对方留下联系方式，说改日再来。'
+      },
+      refuse: {
+        label: '闭门拒绝，不与他们来往',
+        hint: '声望 +1 · 立场：警惕',
+        rep: 1,
+        relation: 'wary',
+        text: '你把名片从门缝递了回去：“404 不参加任何阵线。”门外的人沉默片刻，转身上了车。'
+      }
+    },
+    second: {
+      title: '房主统一阵线 · 第二次会面',
+      speaker: '董昌平',
+      intro: '三天后，统一阵线的车队又来了。这次下车的是董昌平，他挺着肚子站在 404 门口，笑得很熟络：“林大人，我是代表房主统一阵线，来和燧明谈平等互助的。”',
+      detail: '刘畅把茶缸放在门边。董昌平压低声音：“阵线里已经有十几家房主。加入我们，大家互相照应；不想加入，也可以只签一份互助协定。当然，要是有人在外头拆阵线的台，我们也不会坐着不管。”',
+      note: '原著第 479 章：董昌平代表房主统一阵线前来，提出平等互助；第 432 章首次邀请加入。关系走向与收益为平衡改编。'
+    },
+    secondActions: {
+      join: {
+        label: '加入房主统一阵线',
+        hint: '金币 +14、食物 +2、声望 +3 · 成为阵线成员',
+        gold: 14,
+        food: 2,
+        rep: 3,
+        relation: 'member',
+        text: '你答应加入房主统一阵线。董昌平当场让人搬来两袋物资和一袋金币，又把一面阵线小旗插在了 404 门口的墙缝里。'
+      },
+      pact: {
+        label: '只签平等互助协定',
+        hint: '金币 +5、声望 +2 · 下夜初始观察 +1',
+        gold: 5,
+        rep: 2,
+        relation: 'pact',
+        text: '你只在一份互不吞并、互通情报的协定上签了字。董昌平笑容淡了些，还是留下一袋金币和一句“以后常来往”。'
+      },
+      expose: {
+        label: '回绝并提醒其他房主提防他们',
+        hint: '声望 +4 · 若先前拒绝过，再 +1',
+        rep: 4,
+        bonusRepWary: 1,
+        relation: 'refuse',
+        text: '你把董昌平的话原样复述给群里的房主，提醒他们别把门槛和物资都交出去。统一阵线的车队在楼下停了很久，才掉头离开。'
+      }
+    },
+    relations: {
+      member: {
+        label: '阵线成员',
+        text: '404 挂上了统一阵线的小旗。从今往后，阵线的车队会认得这扇门；至于这份“照应”要付出什么，还没人说得清。'
+      },
+      pact: {
+        label: '平等互助',
+        text: '404 没有加入阵线，只签了一纸互不吞并的协定。双方都留了后路，也都不想先撕破脸。'
+      },
+      refuse: {
+        label: '保持警惕',
+        text: '404 没有给统一阵线留门。你提醒了其他房主，但阵线的车队仍在 C 区外围活动。'
+      }
+    },
+    note: '房主统一阵线取自第 431–432、479 章。来访夜数、收益与关系数值为原型平衡改编，不冒充原著数值。'
+  };
+
   /* -------------------------------------------------------------- 地点素材 */
   const PLACES = ['一号楼', '二号楼', '三号楼', '四号楼', '五号楼', '南区车棚', '地下车库', '校门口便利店', '七号厂房', '老食堂'];
   const CROSS = ['西边的围墙缺口', '地下车库的通风井', '食堂后门', '天桥底下', '七号厂房的铁皮房'];
@@ -1244,7 +1334,7 @@
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
-    KILL_BOARD, OWNER_GROUP, OFFICIAL_RAID, RESISTANCE, COMMUNE, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING, EXPLORATION,
+    KILL_BOARD, OWNER_GROUP, OFFICIAL_RAID, RESISTANCE, COMMUNE, UNITED_FRONT, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING, EXPLORATION,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, JOBS, RECRUIT_POOL, RECRUIT_RULES, ECONOMY, TURRETS, TEXT
   };

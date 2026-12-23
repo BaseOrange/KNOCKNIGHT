@@ -63,6 +63,10 @@
     name: '燧明幸存者公社', foundingNight: 10, followupNight: 13,
     founding: {}, foundingActions: {}, followup: {}, followupActions: {}, fates: {}
   };
+  const FRONT = D.UNITED_FRONT || {
+    name: '房主统一阵线', firstNight: 15, secondNight: 18, pactAlertBonus: 1,
+    contact: {}, contactActions: {}, second: {}, secondActions: {}, relations: {}
+  };
 
   /* ------------------------------------------------------------------ 随机 */
   function rnd(st) {
@@ -682,6 +686,7 @@
       ownerGroup: blankOwnerGroup(),
       resistance: blankResistance(),
       commune: blankCommune(),
+      unitedFront: blankUnitedFront(),
       paleMan: null,
       entity: null,
       visitors: [], vi: 0,
@@ -1463,6 +1468,137 @@
     };
   }
 
+  /* --------------------------------------------------- M7 房主统一阵线 */
+  function blankUnitedFront() {
+    return { stage: 0, relation: '', first: null, second: null, buff: false, log: [] };
+  }
+
+  function ensureUnitedFront(st) {
+    if (!st) return null;
+    if (!st.unitedFront || typeof st.unitedFront !== 'object') st.unitedFront = blankUnitedFront();
+    const f = st.unitedFront;
+    if (!Array.isArray(f.log)) f.log = [];
+    if (f.stage == null) f.stage = f.second && f.second.resolved ? 2 : (f.first && f.first.resolved ? 1 : 0);
+    if (typeof f.relation !== 'string') f.relation = '';
+    if (f.first === undefined) f.first = null;
+    if (f.second === undefined) f.second = null;
+    if (f.buff === undefined) f.buff = false;
+    return f;
+  }
+
+  function unitedFrontInfo(st) {
+    if (!st || st.phase !== 'settle' || st.over) return null;
+    const f = ensureUnitedFront(st);
+    const firstNight = FRONT.firstNight || 15;
+    const secondNight = FRONT.secondNight || 18;
+    if (st.night < firstNight) return null;
+    const mkOptions = (actions, dangerId) => Object.keys(actions || {}).map(id => {
+      const a = actions[id] || {};
+      return { id, label: a.label || id, hint: a.hint || '', danger: id === dangerId };
+    });
+    if (!(f.first && f.first.resolved)) {
+      const ev = FRONT.contact || {};
+      return {
+        mode: 'contact', active: true, statusText: '待回应',
+        title: ev.title || '房主统一阵线 · 使者来访',
+        speaker: ev.speaker || '阵线使者',
+        intro: ev.intro || '', detail: ev.detail || '', note: ev.note || FRONT.note || '',
+        options: mkOptions(FRONT.contactActions, 'refuse')
+      };
+    }
+    if (st.night >= secondNight && !(f.second && f.second.resolved)) {
+      const ev = FRONT.second || {};
+      return {
+        mode: 'second', active: true, statusText: '待会面', relation: f.relation,
+        title: ev.title || '房主统一阵线 · 第二次会面',
+        speaker: ev.speaker || '董昌平',
+        intro: ev.intro || '', detail: ev.detail || '', note: ev.note || FRONT.note || '',
+        options: mkOptions(FRONT.secondActions, 'expose')
+      };
+    }
+    const rel = (FRONT.relations || {})[f.relation];
+    const waiting = !(f.second && f.second.resolved);
+    return {
+      mode: 'status', active: false, relation: f.relation,
+      statusText: waiting ? '已接触' : (rel ? rel.label : '已结束'),
+      title: waiting ? '房主统一阵线 · 等待会面' : `房主统一阵线 · ${rel ? rel.label : '现状'}`,
+      speaker: waiting ? '刘畅' : '房主统一阵线',
+      intro: f.first ? (f.first.text || '') : '',
+      detail: waiting
+        ? `统一阵线留下了联系方式。下一步要等到第 ${secondNight} 夜后的晨间，董昌平会带着正式的提案上门。`
+        : (rel ? rel.text : ''),
+      note: FRONT.note || '', buff: !!f.buff,
+      alertBonus: FRONT.pactAlertBonus == null ? 1 : FRONT.pactAlertBonus,
+      relationSummary: rel ? { id: f.relation, label: rel.label, text: rel.text } : null,
+      firstSummary: f.first
+        ? { label: f.first.label || '', text: f.first.text || '', deltaText: f.first.deltaText || '' }
+        : null,
+      secondSummary: f.second
+        ? { label: f.second.label || '', text: f.second.text || '', deltaText: f.second.deltaText || '', bonusRep: f.second.bonusRep || 0 }
+        : null,
+      options: []
+    };
+  }
+
+  function unitedFrontAct(st, actionId) {
+    if (!st) return { ok: false, reason: '没有存档' };
+    if (st.phase !== 'settle') return { ok: false, reason: '统一阵线事务要在天亮后的晨间处理' };
+    if (st.over) return { ok: false, reason: '这一局已经结束' };
+    const info = unitedFrontInfo(st);
+    if (!info) return { ok: false, reason: '现在没有统一阵线事务' };
+    if (info.mode !== 'contact' && info.mode !== 'second') return { ok: false, reason: '这次统一阵线会面已经处理过了' };
+    const f = ensureUnitedFront(st);
+    const before = { gold: st.gold, food: st.food, reputation: st.reputation };
+    const deltaOf = () => ({
+      gold: st.gold - before.gold,
+      food: st.food - before.food,
+      reputation: st.reputation - before.reputation
+    });
+    const apply = (def) => {
+      if (def.gold) st.gold += def.gold;
+      if (def.food) st.food += def.food;
+      if (def.rep) st.reputation = clamp(st.reputation + def.rep, 0, 100);
+    };
+
+    if (info.mode === 'contact') {
+      const def = (FRONT.contactActions || {})[actionId];
+      if (!def) return { ok: false, reason: '没有这个选择' };
+      apply(def);
+      f.relation = def.relation || actionId;
+      f.stage = Math.max(f.stage || 0, 1);
+      const delta = deltaOf();
+      const deltaText = resistanceDeltaText(delta);
+      f.first = {
+        resolved: true, night: st.night, action: actionId, label: def.label || actionId,
+        relation: f.relation, text: def.text || '', delta, deltaText
+      };
+      f.log.push({ night: st.night, mode: 'contact', action: actionId, relation: f.relation, delta: Object.assign({}, delta) });
+      track(st, 'united_front_contact', { action: actionId, relation: f.relation, delta: Object.assign({}, delta) });
+      return { ok: true, mode: 'contact', action: actionId, label: def.label || actionId, text: def.text || '', relation: f.relation, delta, deltaText };
+    }
+
+    const def = (FRONT.secondActions || {})[actionId];
+    if (!def) return { ok: false, reason: '没有这个选择' };
+    apply(def);
+    let bonusRep = 0;
+    if (actionId === 'expose' && f.relation === 'wary' && def.bonusRepWary) {
+      bonusRep = def.bonusRepWary;
+      st.reputation = clamp(st.reputation + bonusRep, 0, 100);
+    }
+    f.relation = def.relation || actionId;
+    if (f.relation === 'pact') f.buff = true;
+    f.stage = 2;
+    const delta = deltaOf();
+    const deltaText = resistanceDeltaText(delta);
+    f.second = {
+      resolved: true, night: st.night, action: actionId, label: def.label || actionId,
+      relation: f.relation, text: def.text || '', delta, deltaText, bonusRep
+    };
+    f.log.push({ night: st.night, mode: 'second', action: actionId, relation: f.relation, bonusRep, delta: Object.assign({}, delta) });
+    track(st, 'united_front_second', { action: actionId, relation: f.relation, bonusRep, delta: Object.assign({}, delta) });
+    return { ok: true, mode: 'second', action: actionId, label: def.label || actionId, text: def.text || '', relation: f.relation, bonusRep, delta, deltaText };
+  }
+
   /* -------------------------------------------------------------- 造访客 */
   const SHE_TAGS = ['schoolgirl', 'nurse', 'cook', 'couple'];
 
@@ -1690,6 +1826,12 @@
   function startNight(st) {
     ensureDefense(st);
     ensureCommune(st);
+    const front = ensureUnitedFront(st);
+    let frontAlert = 0;
+    if (front && front.buff) {
+      frontAlert = Math.max(0, FRONT.pactAlertBonus == null ? 1 : FRONT.pactAlertBonus);
+      front.buff = false;
+    }
     const og = ensureOwnerGroup(st);
     const groupIntel = Math.min(GROUP.intelCap || 2, og.intel || 0);
     if (groupIntel > 0) og.intel = Math.max(0, (og.intel || 0) - groupIntel);
@@ -1719,7 +1861,8 @@
     st.alertBonus = Math.min(2, scouts);
     st.groupAlertBonus = groupIntel;
     st.resistanceAlertBonus = resistanceAlert;
-    st.alert = 3 + st.alertBonus + groupIntel + resistanceAlert;
+    st.unitedFrontAlertBonus = frontAlert;
+    st.alert = 3 + st.alertBonus + groupIntel + resistanceAlert + frontAlert;
     st.ammo = D.ECONOMY.ammo.shotgunPerNight;
 
     /* 官方播报 */
@@ -3376,6 +3519,7 @@
     ensureOfficialRaid, officialRaidInfo, officialRaidAct,
     ensureResistance, resistanceInfo, resistanceAct,
     ensureCommune, communeInfo, communeAct, communeDawnEffect,
+    ensureUnitedFront, unitedFrontInfo, unitedFrontAct,
     turretLevel, turretTotalAmmo, addTurretAmmo, combatBonus, resolveDefense,
     searchlightActive, turretUpgradeInfo,
     expeditionInfo, launchExpedition, resolveExpedition,
