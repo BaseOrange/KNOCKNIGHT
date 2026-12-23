@@ -124,6 +124,7 @@
     renderResistance();
     renderCommune();
     renderUnitedFront();
+    renderNewHumans();
   }
 
   /* --------------------------------------------------------- 屋里的人 */
@@ -561,6 +562,7 @@
 
   function renderDawn(settle) {
     ui.expTeam = [];
+    renderHUD();
     el('dawn-night').textContent = st.night;
     el('dawn-sub').textContent = settle.over
       ? '门没能守住。'
@@ -603,6 +605,17 @@
       if (cd.food) parts.push(`食物 +${cd.food}`);
       if (cd.reputation) parts.push(`声望 +${cd.reputation}`);
       rows.push(['燧明公社', `${settle.commune.label || '公社供给'}${parts.length ? ' · ' + parts.join(' · ') : ''}`, 'pos']);
+    }
+    if (settle.newHumans) {
+      const nd = settle.newHumans.delta || {};
+      const parts = [];
+      if (nd.food) parts.push(`食物 ${nd.food > 0 ? '+' : ''}${nd.food}`);
+      if (nd.reputation) parts.push(`声望 ${nd.reputation > 0 ? '+' : ''}${nd.reputation}`);
+      rows.push([
+        '新人类供给',
+        `${settle.newHumans.label || '合作户'}${parts.length ? ' · ' + parts.join(' · ') : ''}`,
+        nd.reputation < 0 ? 'neg' : 'pos'
+      ]);
     }
     if (settle.entity) {
       rows.push([
@@ -693,6 +706,7 @@
     renderResistance();
     renderCommune();
     renderUnitedFront();
+    renderNewHumans();
     el('next-night-no').textContent = st.night + 1;
     el('btn-next-night').textContent = '进入第 ' + (st.night + 1) + ' 夜';
   }
@@ -1108,6 +1122,74 @@
     renderResistance();
     renderCommune();
     renderUnitedFront();
+    syncDawnRaidRows();
+    save();
+  }
+
+  /* ------------------------------------------------ M7 新人类 / 旧人类 */
+  function renderNewHumans() {
+    const wrap = el('dawn-new-humans');
+    if (!wrap || !st || !KN.newHumansInfo) return;
+    const info = KN.newHumansInfo(st);
+    if (!info) { wrap.innerHTML = ''; return; }
+    const options = (info.options || []).map(o => `
+      <div class="raid-option">
+        <button class="raid-act${o.danger ? ' danger' : ''}" data-nh-act="${esc(o.id)}"${o.disabled ? ' disabled title="' + esc(o.reason || '') + '"' : ''}>${esc(o.label || o.id)}</button>
+        <small>${esc(o.hint || '')}${o.disabled && o.reason ? ' · ' + esc(o.reason) : ''}</small>
+      </div>`).join('');
+    let body = '';
+    if (options) body = `<div class="raid-options">${options}</div>`;
+    if (info.collaborator) {
+      body += `<div class="nh-supply">
+        <span>合作户供给</span>
+        <b>每晨食物 +${esc(info.dailyFood)} · 声望 ${info.dailyRep > 0 ? '+' : ''}${esc(info.dailyRep)}</b>
+        <small>${info.nextReckoningNight ? `第 ${esc(info.nextReckoningNight)} 夜后的晨间将迎来第一次名单清算。` : '清算后仍维持合作。'}</small>
+      </div>`;
+    }
+    if (info.stanceSummary) {
+      body += `<div class="nh-stance">
+        <span>当前立场 · ${esc(info.stanceSummary.label || '')}</span>
+        <small>${esc(info.stanceSummary.text || '')}</small>
+      </div>`;
+    }
+    const hist = [];
+    if (info.firstSummary) {
+      hist.push(`<p><b>宣言回应：</b>${esc(info.firstSummary.label || '')}${info.firstSummary.deltaText && info.firstSummary.deltaText !== '无属性变化' ? `（${esc(info.firstSummary.deltaText)}）` : ''}</p>`);
+    }
+    if (info.secondSummary) {
+      hist.push(`<p><b>挂牌处置：</b>${esc(info.secondSummary.label || '')}${info.secondSummary.deltaText && info.secondSummary.deltaText !== '无属性变化' ? `（${esc(info.secondSummary.deltaText)}）` : ''}</p>`);
+    }
+    if (info.reckoningSummary) {
+      hist.push(`<p><b>名单清算：</b>${esc(info.reckoningSummary.label || '')}${info.reckoningSummary.deltaText && info.reckoningSummary.deltaText !== '无属性变化' ? `（${esc(info.reckoningSummary.deltaText)}）` : ''}</p>`);
+    }
+    if (hist.length) body += `<div class="nh-history">${hist.join('')}</div>`;
+    wrap.innerHTML = `<div class="raid-head">
+        <div><span class="raid-kicker">${esc(info.speaker || '新人类')} · 势力事件</span><h3>${esc(info.title || '新人类 / 旧人类')}</h3></div>
+        <span class="raid-tag ${info.active ? '' : 'done'}">${esc(info.statusText || '')}</span>
+      </div>
+      <p class="raid-intro">${esc(info.intro || '')}</p>
+      <p class="raid-detail">${esc(info.detail || '')}</p>
+      ${body}
+      <p class="raid-note">${esc(info.note || '')}</p>`;
+  }
+
+  function onNewHumansAct(actionId) {
+    if (!st || !KN.newHumansAct) return;
+    const r = KN.newHumansAct(st, actionId);
+    if (!r || !r.ok) {
+      if (r && r.reason) toast(r.reason);
+      return;
+    }
+    const suffix = r.deltaText && r.deltaText !== '无属性变化' ? `（${r.deltaText}）` : '';
+    toast((r.text || '已处理') + suffix, 3200);
+    SFX.play('click', 560);
+    renderHUD();
+    renderShop();
+    renderOwnerGroup();
+    renderResistance();
+    renderCommune();
+    renderUnitedFront();
+    renderNewHumans();
     syncDawnRaidRows();
     save();
   }
@@ -1812,6 +1894,12 @@
     if (frontWrap) frontWrap.addEventListener('click', e => {
       const actBtn = e.target.closest('[data-front-act]');
       if (actBtn && !actBtn.disabled) onUnitedFrontAct(actBtn.dataset.frontAct);
+    });
+
+    const nhWrap = el('dawn-new-humans');
+    if (nhWrap) nhWrap.addEventListener('click', e => {
+      const actBtn = e.target.closest('[data-nh-act]');
+      if (actBtn && !actBtn.disabled) onNewHumansAct(actBtn.dataset.nhAct);
     });
 
     el('btn-mute').addEventListener('click', () => {

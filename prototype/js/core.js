@@ -67,6 +67,11 @@
     name: '房主统一阵线', firstNight: 15, secondNight: 18, pactAlertBonus: 1,
     contact: {}, contactActions: {}, second: {}, secondActions: {}, relations: {}
   };
+  const NH = D.NEW_HUMANS || {
+    name: '新人类 / 旧人类', firstNight: 20, secondNight: 23, reckoningNight: 26,
+    dailyFood: 1, dailyRep: -1, contact: {}, contactActions: {}, second: {},
+    secondActions: {}, reckoning: {}, reckoningActions: {}, stances: {}
+  };
 
   /* ------------------------------------------------------------------ 随机 */
   function rnd(st) {
@@ -687,6 +692,7 @@
       resistance: blankResistance(),
       commune: blankCommune(),
       unitedFront: blankUnitedFront(),
+      newHumans: blankNewHumans(),
       paleMan: null,
       entity: null,
       visitors: [], vi: 0,
@@ -1599,6 +1605,239 @@
     return { ok: true, mode: 'second', action: actionId, label: def.label || actionId, text: def.text || '', relation: f.relation, bonusRep, delta, deltaText };
   }
 
+  /* --------------------------------------------------- M7 新人类 / 旧人类 */
+  function blankNewHumans() {
+    return {
+      stage: 0, stance: '', first: null, second: null, reckoning: null,
+      collaborator: false, lastSupplyNight: 0, log: []
+    };
+  }
+
+  function ensureNewHumans(st) {
+    if (!st) return null;
+    if (!st.newHumans || typeof st.newHumans !== 'object') st.newHumans = blankNewHumans();
+    const n = st.newHumans;
+    if (!Array.isArray(n.log)) n.log = [];
+    if (n.first === undefined) n.first = null;
+    if (n.second === undefined) n.second = null;
+    if (n.reckoning === undefined) n.reckoning = null;
+    if (typeof n.stance !== 'string') n.stance = '';
+    if (n.stage == null) {
+      n.stage = n.reckoning && n.reckoning.resolved ? 3
+        : (n.second && n.second.resolved ? 2 : (n.first && n.first.resolved ? 1 : 0));
+    }
+    if (typeof n.collaborator !== 'boolean') {
+      n.collaborator = n.stance === 'collaborator' || n.stance === 'zealot';
+    }
+    if (n.lastSupplyNight == null) n.lastSupplyNight = 0;
+    return n;
+  }
+
+  function newHumansInfo(st) {
+    if (!st || st.phase !== 'settle' || st.over) return null;
+    const n = ensureNewHumans(st);
+    const firstNight = NH.firstNight || 20;
+    const secondNight = NH.secondNight || 23;
+    const reckoningNight = NH.reckoningNight || 26;
+    if (st.night < firstNight) return null;
+
+    const mkOptions = (actions, dangerId) => Object.keys(actions || {}).map(id => {
+      const a = actions[id] || {};
+      const o = {
+        id, label: a.label || id, hint: a.hint || '',
+        danger: id === dangerId, disabled: false, reason: ''
+      };
+      if (a.costGold && st.gold < a.costGold) {
+        o.disabled = true;
+        o.reason = `金币不够（需 ${a.costGold}）`;
+      }
+      return o;
+    });
+    const stanceDef = (NH.stances || {})[n.stance] || null;
+    const firstSummary = n.first
+      ? { label: n.first.label || '', text: n.first.text || '', deltaText: n.first.deltaText || '', stance: n.first.stance || '' }
+      : null;
+    const secondSummary = n.second
+      ? { label: n.second.label || '', text: n.second.text || '', deltaText: n.second.deltaText || '', stance: n.second.stance || '', bonusRep: n.second.bonusRep || 0 }
+      : null;
+    const reckoningSummary = n.reckoning
+      ? { label: n.reckoning.label || '', text: n.reckoning.text || '', deltaText: n.reckoning.deltaText || '', stance: n.reckoning.stance || '' }
+      : null;
+
+    const firstDone = !!(n.first && n.first.resolved);
+    const secondDone = !!(n.second && n.second.resolved);
+    const reckoningDone = !!(n.reckoning && n.reckoning.resolved);
+    if (!firstDone && !secondDone && !reckoningDone) {
+      const ev = NH.contact || {};
+      return {
+        mode: 'contact', active: true, statusText: '待回应',
+        title: ev.title || '新人类 · 旧人类宣言',
+        speaker: ev.speaker || '新人类宣讲员',
+        intro: ev.intro || '', detail: ev.detail || '', note: ev.note || NH.note || '',
+        options: mkOptions(NH.contactActions, '')
+      };
+    }
+
+    if (st.night >= secondNight && !secondDone && !reckoningDone) {
+      const ev = NH.second || {};
+      return {
+        mode: 'second', active: true, statusText: '待挂牌',
+        title: ev.title || '新人类 · 合作户挂牌',
+        speaker: ev.speaker || '罗晓东',
+        intro: ev.intro || '', detail: ev.detail || '', note: ev.note || NH.note || '',
+        stance: n.stance,
+        options: mkOptions(NH.secondActions, 'collaborate')
+      };
+    }
+
+    if (n.collaborator && st.night >= reckoningNight && !reckoningDone) {
+      const ev = NH.reckoning || {};
+      return {
+        mode: 'reckoning', active: true, statusText: '待清算',
+        title: ev.title || '新人类 · 名单清算',
+        speaker: ev.speaker || '旧人类邻居',
+        intro: ev.intro || '', detail: ev.detail || '', note: ev.note || NH.note || '',
+        stance: n.stance, collaborator: true,
+        dailyFood: NH.dailyFood == null ? 1 : NH.dailyFood,
+        dailyRep: NH.dailyRep == null ? -1 : NH.dailyRep,
+        options: mkOptions(NH.reckoningActions, 'doubleDown')
+      };
+    }
+
+    const waiting = !secondDone;
+    const done = reckoningDone;
+    let detail = '';
+    if (waiting) {
+      detail = `新人类的合作户木牌还没挂上。下一次招揽会在第 ${secondNight} 夜后的晨间到来。`;
+    } else if (stanceDef) {
+      detail = stanceDef.text || '';
+      if (n.collaborator && !done) {
+        detail += ` 罗晓东说，合作户的牌子会在第 ${reckoningNight} 夜后迎来第一次清算。`;
+      }
+    }
+    return {
+      mode: 'status', active: false, statusText: waiting ? '已表态' : (stanceDef ? stanceDef.label : '已结束'),
+      title: `新人类 / 旧人类 · ${stanceDef ? stanceDef.label : (waiting ? '等待招揽' : '现状')}`,
+      speaker: waiting ? '404' : (n.collaborator ? '罗晓东 / 新人类' : '404'),
+      intro: n.first ? (n.first.text || '') : '',
+      detail,
+      note: NH.note || '', stance: n.stance,
+      stanceSummary: stanceDef ? { id: n.stance, label: stanceDef.label, text: stanceDef.text } : null,
+      firstSummary, secondSummary, reckoningSummary,
+      collaborator: !!n.collaborator,
+      dailyFood: NH.dailyFood == null ? 1 : NH.dailyFood,
+      dailyRep: NH.dailyRep == null ? -1 : NH.dailyRep,
+      nextReckoningNight: n.collaborator && !done ? reckoningNight : null,
+      options: []
+    };
+  }
+
+  function newHumansAct(st, actionId) {
+    if (!st) return { ok: false, reason: '没有存档' };
+    if (st.phase !== 'settle') return { ok: false, reason: '新人类事务要在天亮后的晨间处理' };
+    if (st.over) return { ok: false, reason: '这一局已经结束' };
+    const info = newHumansInfo(st);
+    if (!info) return { ok: false, reason: '现在没有新人类事务' };
+    if (info.mode !== 'contact' && info.mode !== 'second' && info.mode !== 'reckoning') {
+      return { ok: false, reason: '这次新人类事务已经处理过了' };
+    }
+    const n = ensureNewHumans(st);
+    const before = { gold: st.gold, food: st.food, reputation: st.reputation };
+    const deltaOf = () => ({
+      gold: st.gold - before.gold,
+      food: st.food - before.food,
+      reputation: st.reputation - before.reputation
+    });
+    const apply = (def) => {
+      if (def.gold) st.gold += def.gold;
+      if (def.costGold) st.gold -= def.costGold;
+      if (def.food) st.food += def.food;
+      if (def.rep) st.reputation = clamp(st.reputation + def.rep, 0, 100);
+    };
+
+    if (info.mode === 'contact') {
+      const def = (NH.contactActions || {})[actionId];
+      if (!def) return { ok: false, reason: '没有这个选择' };
+      apply(def);
+      n.stance = def.stance || actionId;
+      n.stage = Math.max(n.stage || 0, 1);
+      const delta = deltaOf();
+      const deltaText = resistanceDeltaText(delta);
+      n.first = {
+        resolved: true, night: st.night, action: actionId, label: def.label || actionId,
+        stance: n.stance, text: def.text || '', delta, deltaText
+      };
+      n.log.push({ night: st.night, mode: 'contact', action: actionId, stance: n.stance, delta: Object.assign({}, delta) });
+      track(st, 'new_humans_contact', { action: actionId, stance: n.stance, delta: Object.assign({}, delta) });
+      return { ok: true, mode: 'contact', action: actionId, label: def.label || actionId, text: def.text || '', stance: n.stance, delta, deltaText };
+    }
+
+    if (info.mode === 'second') {
+      const def = (NH.secondActions || {})[actionId];
+      if (!def) return { ok: false, reason: '没有这个选择' };
+      apply(def);
+      let bonusRep = 0;
+      if (actionId === 'defy' && (n.stance === 'old' || n.stance === 'whistleblower') && def.bonusRepFirm) {
+        bonusRep = def.bonusRepFirm;
+        st.reputation = clamp(st.reputation + bonusRep, 0, 100);
+      }
+      n.stance = def.stance || actionId;
+      n.collaborator = !!def.collaborator;
+      n.stage = 2;
+      const delta = deltaOf();
+      const deltaText = resistanceDeltaText(delta);
+      n.second = {
+        resolved: true, night: st.night, action: actionId, label: def.label || actionId,
+        stance: n.stance, collaborator: n.collaborator, text: def.text || '',
+        delta, deltaText, bonusRep
+      };
+      n.log.push({ night: st.night, mode: 'second', action: actionId, stance: n.stance, collaborator: n.collaborator, bonusRep, delta: Object.assign({}, delta) });
+      track(st, 'new_humans_second', { action: actionId, stance: n.stance, collaborator: n.collaborator, bonusRep, delta: Object.assign({}, delta) });
+      return { ok: true, mode: 'second', action: actionId, label: def.label || actionId, text: def.text || '', stance: n.stance, collaborator: n.collaborator, bonusRep, delta, deltaText };
+    }
+
+    const def = (NH.reckoningActions || {})[actionId];
+    if (!def) return { ok: false, reason: '没有这个选择' };
+    if (def.costGold && st.gold < def.costGold) return { ok: false, reason: `金币不够（需 ${def.costGold}）` };
+    apply(def);
+    if (def.endCollaboration) n.collaborator = false;
+    else if (def.collaborator != null) n.collaborator = !!def.collaborator;
+    n.stance = def.stance || n.stance;
+    n.stage = 3;
+    const delta = deltaOf();
+    const deltaText = resistanceDeltaText(delta);
+    n.reckoning = {
+      resolved: true, night: st.night, action: actionId, label: def.label || actionId,
+      stance: n.stance, collaborator: n.collaborator, text: def.text || '', delta, deltaText
+    };
+    n.log.push({ night: st.night, mode: 'reckoning', action: actionId, stance: n.stance, collaborator: n.collaborator, delta: Object.assign({}, delta) });
+    track(st, 'new_humans_reckoning', { action: actionId, stance: n.stance, collaborator: n.collaborator, delta: Object.assign({}, delta) });
+    return { ok: true, mode: 'reckoning', action: actionId, label: def.label || actionId, text: def.text || '', stance: n.stance, collaborator: n.collaborator, delta, deltaText };
+  }
+
+  function newHumanDawnEffect(st) {
+    if (!st || st.over) return null;
+    const n = ensureNewHumans(st);
+    if (!n.collaborator || !(n.second && n.second.resolved)) return null;
+    if (n.lastSupplyNight === st.night) return null;
+    n.lastSupplyNight = st.night;
+    const beforeRep = st.reputation;
+    const food = NH.dailyFood == null ? 1 : NH.dailyFood;
+    const rep = NH.dailyRep == null ? -1 : NH.dailyRep;
+    if (food) st.food += food;
+    if (rep) st.reputation = clamp(st.reputation + rep, 0, 100);
+    const delta = { food, reputation: st.reputation - beforeRep };
+    const effectParts = [];
+    if (delta.food) effectParts.push(`每晨食物 +${delta.food}`);
+    if (delta.reputation) effectParts.push(`声望 ${delta.reputation > 0 ? '+' : ''}${delta.reputation}`);
+    return {
+      stance: n.stance, label: '新人类合作户',
+      effectText: effectParts.join(' · ') || '无属性变化',
+      text: '新人类把一小袋食物放在 404 门口。你收下了它，也听见走廊里有人朝门口啐了一口。',
+      delta, deltaText: resistanceDeltaText(delta)
+    };
+  }
+
   /* -------------------------------------------------------------- 造访客 */
   const SHE_TAGS = ['schoolgirl', 'nurse', 'cook', 'couple'];
 
@@ -1827,6 +2066,7 @@
     ensureDefense(st);
     ensureCommune(st);
     const front = ensureUnitedFront(st);
+    ensureNewHumans(st);
     let frontAlert = 0;
     if (front && front.buff) {
       frontAlert = Math.max(0, FRONT.pactAlertBonus == null ? 1 : FRONT.pactAlertBonus);
@@ -3321,6 +3561,13 @@
       settle.commune = communeDawn;
       events.push({ type: 'uneasy', id: 'commune_effect', text: communeDawn.text });
     }
+    ensureNewHumans(st);
+    const nhDawn = newHumanDawnEffect(st);
+    if (nhDawn) {
+      if (nhDawn.delta.food) settle.foodLeft = st.food;
+      settle.newHumans = nhDawn;
+      events.push({ type: 'uneasy', id: 'new_humans_supply', text: nhDawn.text });
+    }
     st.settle = settle;
     settle.starving = st.food < 0;
 
@@ -3520,6 +3767,7 @@
     ensureResistance, resistanceInfo, resistanceAct,
     ensureCommune, communeInfo, communeAct, communeDawnEffect,
     ensureUnitedFront, unitedFrontInfo, unitedFrontAct,
+    ensureNewHumans, newHumansInfo, newHumansAct, newHumanDawnEffect,
     turretLevel, turretTotalAmmo, addTurretAmmo, combatBonus, resolveDefense,
     searchlightActive, turretUpgradeInfo,
     expeditionInfo, launchExpedition, resolveExpedition,

@@ -941,6 +941,154 @@
     note: '房主统一阵线取自第 431–432、479 章。来访夜数、收益与关系数值为原型平衡改编，不冒充原著数值。'
   };
 
+  /* ------------------------------------------------- 新人类 / 旧人类
+   * 原著第 343–345 章：除伪部队来到厂房，随后出现“人奸”与
+   * “新人类 / 旧人类”的阵营撕裂。新人类向人类招揽“合作户”，
+   * 索取不肯归顺者的名单，以物资换投名状。
+   * 触发夜数、选项收益、每晨供给与清算流程均为原型平衡改编。 */
+  const NEW_HUMANS = {
+    name: '新人类 / 旧人类',
+    firstNight: 20,
+    secondNight: 23,
+    reckoningNight: 26,
+    dailyFood: 1,
+    dailyRep: -1,
+    contact: {
+      title: '新人类 · 旧人类宣言',
+      speaker: '罗晓东 / 新人类宣讲员',
+      intro: '天亮后，楼下的扩音器响了。一个自称“新人类”的男人在广播里说：伪人不是怪物，是进化；真正该被淘汰的，是还守着旧规矩的旧人类。',
+      detail: '一张传单从门缝塞进来，上面写着：交出一份不肯归顺的旧人类名单，就能成为“合作户”，每天领取供给。刘畅把传单按在桌上：“他们要的不是名单，是让我们自己人咬自己人。”',
+      note: '原著第 343–345 章：除伪部队来到厂房，随后出现“人奸”与“新人类 / 旧人类”对立。本切片取其阵营招揽与互相举报的冲突，时点、流程与数值为平衡改编。'
+    },
+    contactActions: {
+      reject: {
+        label: '撕掉传单，公开承认自己是旧人类',
+        hint: '声望 +3 · 立场：旧人类',
+        rep: 3,
+        stance: 'old',
+        text: '你把传单撕成两半，当着走廊里几个人的面扔进垃圾桶：“404 是旧人类。谁想当新人类，别敲这扇门。”'
+      },
+      listen: {
+        label: '收下传单，听听他们开什么条件',
+        hint: '进入第二次会面 · 立场：观望',
+        stance: 'curious',
+        text: '你把传单折好塞进口袋，没有回应广播。新人类的人没有催你，只说三天后会再来听答复。'
+      },
+      report: {
+        label: '把传单交给其他房主，提醒他们提防人奸',
+        hint: '声望 +2 · 立场：揭发',
+        rep: 2,
+        stance: 'whistleblower',
+        text: '你把传单上的条件逐条念给群里的房主听，提醒他们别把邻居的门牌号写出去。很快，几户人家门口都贴出了“拒绝新人类”的纸条。'
+      }
+    },
+    second: {
+      title: '新人类 · 合作户挂牌',
+      speaker: '罗晓东 / 新人类宣讲员',
+      intro: '三天后的清晨，罗晓东亲自站在 404 门外。他一手提着一袋食物，一手举着一块刷了白漆的木牌：“旧人类撑不了多久了。挂上它，404 就是新人类的合作户。晚上有我们照应，白天有我们供给。”',
+      detail: '他把一张空白名单放在门槛上：“只要写下几户不肯合作的门牌号，就算投名状。当然，也可以只换点物资——不过，新人类不养骑墙的人。”刘畅站在你身后，没有出声。',
+      note: '原著第 344–345 章：新人类以“进化”与生存为话术招揽人类，要求用人命与背叛作投名状。挂牌、供给与后续清算为平衡改编。'
+    },
+    secondActions: {
+      collaborate: {
+        label: '挂上“新人类合作户”的牌子，交出旧人类名单',
+        hint: '金币 +18、食物 +3 · 声望 -5 · 每晨食物 +1、声望 -1',
+        gold: 18,
+        food: 3,
+        rep: -5,
+        stance: 'collaborator',
+        collaborator: true,
+        text: '你接过白漆木牌，挂在门边。罗晓东把金币和食物推过门槛，又当着你的面拨通了一个号码：“404 愿意合作。名单，稍后送来。”刘畅别过脸，没再看你。'
+      },
+      trade: {
+        label: '只换物资，不交名单',
+        hint: '金币 +6、食物 +1 · 立场：周旋',
+        gold: 6,
+        food: 1,
+        stance: 'hedger',
+        text: '你收下了物资，却把那张空白名单推了回去。罗晓东笑了笑：“骑墙的人，最后两边都不会收。”他提着空名单走了。'
+      },
+      defy: {
+        label: '烧掉名单，当场拒绝',
+        hint: '声望 +4 · 先前立场坚定再 +2',
+        rep: 4,
+        bonusRepFirm: 2,
+        stance: 'defiant',
+        text: '你当着罗晓东的面点燃名单，把灰烬踩在门槛下。他脸上的笑慢慢没了：“旧人类总是这样，以为守住一扇门就能守住什么。”'
+      }
+    },
+    reckoning: {
+      title: '新人类 · 名单清算',
+      speaker: '旧人类邻居',
+      intro: '又过了三天，C 区开始有人失踪。几个蒙着脸的旧人类站在 404 门外，手里攥着从新人类手里流出来的名单：“404 也签了字。今天要么把牌子摘了，要么我们就把这扇门当人奸的门砸。”',
+      detail: '罗晓东站在走廊另一头，像是在看一场戏。他说得很轻：“合作户的供给不会断。当然，要看你有没有胆量继续拿。”',
+      note: '对照原著“人奸 / 旧人类”的阵营撕裂续写；清算流程与数值为平衡改编，落到资源、声望与是否继续合作。'
+    },
+    reckoningActions: {
+      break: {
+        label: '公开摘下木牌，退还 10 金币',
+        hint: '金币 -10 · 声望 +3 · 终止合作',
+        costGold: 10,
+        rep: 3,
+        stance: 'penitent',
+        endCollaboration: true,
+        text: '你把白漆木牌从门边摘下来，当众踩成两截，又把一袋金币推回给罗晓东。旧人类人群里有人低声骂了一句，但没有再砸门。'
+      },
+      hide: {
+        label: '关门不露面，装作没参与过',
+        hint: '声望 -1 · 继续合作',
+        rep: -1,
+        stance: 'collaborator',
+        collaborator: true,
+        text: '你把门链扣紧，屋里的人谁也不许出声。门外骂了很久，终于散了。第二天早上，一袋食物照旧放在门口。'
+      },
+      doubleDown: {
+        label: '继续替新人类办事，收下保护费',
+        hint: '金币 +12 · 声望 -4 · 继续合作',
+        gold: 12,
+        rep: -4,
+        stance: 'zealot',
+        collaborator: true,
+        text: '你打开门，把一张新的名单交了出去。罗晓东数出一袋金币，拍了拍你的肩：“欢迎成为新人类。旧人类那边，我会替你处理。”'
+      }
+    },
+    stances: {
+      old: {
+        label: '旧人类',
+        text: '你没有给新人类留门。传单被撕碎，扔进了走廊尽头的垃圾桶。'
+      },
+      curious: {
+        label: '观望',
+        text: '你留下了传单，但没答应任何事。新人类的人说，过几天会再来。'
+      },
+      whistleblower: {
+        label: '揭发人奸',
+        text: '你把传单交给了其他房主。C 区门口很快多了几道涂鸦：“新人类合作户，滚出去。”'
+      },
+      collaborator: {
+        label: '新人类合作户',
+        text: '404 门口挂着一块白漆木牌。邻居经过时会停下看一眼，然后把门关得更紧。'
+      },
+      hedger: {
+        label: '周旋',
+        text: '你只从新人类手里换了一回物资，没有交名单，也没有公开撕破脸。'
+      },
+      defiant: {
+        label: '烧掉名单',
+        text: '名单已经变成门槛下的一撮灰。新人类的人临走前记住了 404 的门牌。'
+      },
+      penitent: {
+        label: '断绝合作',
+        text: '你公开摘下了合作户木牌，把物资退了回去。门口的灰烬还在，但至少门又像一扇人住的门。'
+      },
+      zealot: {
+        label: '新人类清道夫',
+        text: '你没有回头。名单上的门牌号一间间暗下去，404 门口的供给却一天比一天准时。'
+      }
+    },
+    note: '新人类 / 旧人类取自第 343–345 章。造访夜数、选项收益、合作户供给与清算均为原型平衡改编，不冒充原著数值。'
+  };
+
   /* -------------------------------------------------------------- 地点素材 */
   const PLACES = ['一号楼', '二号楼', '三号楼', '四号楼', '五号楼', '南区车棚', '地下车库', '校门口便利店', '七号厂房', '老食堂'];
   const CROSS = ['西边的围墙缺口', '地下车库的通风井', '食堂后门', '天桥底下', '七号厂房的铁皮房'];
@@ -1334,7 +1482,7 @@
   return {
     FEATURES, SLOTS, QUESTIONS, TAGS, NAMES_M, NAMES_F, NAMES_X,
     CANON, NIGHT_SCRIPTS, CANON_NOTES,
-    KILL_BOARD, OWNER_GROUP, OFFICIAL_RAID, RESISTANCE, COMMUNE, UNITED_FRONT, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING, EXPLORATION,
+    KILL_BOARD, OWNER_GROUP, OFFICIAL_RAID, RESISTANCE, COMMUNE, UNITED_FRONT, NEW_HUMANS, PALE_MAN, ENTITY, ROOMS, ROOM_RULES, TOXIN, BUILDING, EXPLORATION,
     PLACES, CROSS, SCENES, BROADCAST_RIGHT, BROADCAST_WRONG, NIGHT_BROADCASTS,
     NIGHTS, TIERS, DOORS, BEDS, FACILITIES, JOBS, RECRUIT_POOL, RECRUIT_RULES, ECONOMY, TURRETS, TEXT
   };
